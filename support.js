@@ -1,5 +1,6 @@
 import { escape } from './quote.js';
 import { supportSound } from './support-sound.js';
+import { openUpdateHistory } from './updates.js';
 
 const labels={bug:'Problema',sugestao:'Sugestão'};
 const dateTime=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
@@ -17,14 +18,19 @@ export function openSupport(root,ctx) {
     <section class="quote-card"><h2>${ctx.admin ? 'Chamados da equipe' : 'Meus chamados'}</h2>
       ${ctx.notifications ? `<div class="actions"><button type="button" class="secondary" data-mark-alerts>Marcar avisos como lidos</button>
       <button type="button" class="secondary" data-native-alerts>Permitir avisos do navegador</button></div>
-      <div class="actions" data-sound-settings>
+      <p class="muted" data-support-permission hidden role="status"></p>` : ''}
+      <div class="actions">
         <button class="secondary" type="button" data-toggle-sound></button>
         <button class="secondary" type="button" data-test-sound>Testar som</button>
       </div>
-      <p class="muted" data-support-permission hidden role="status"></p>
-      <p class="muted" data-sound-status role="status"></p>` : ''}
+      <p class="muted" data-sound-status role="status"></p>
       <div data-support-list aria-live="polite"></div>
       <button type="button" class="secondary" data-support-more hidden>Mais chamados</button>
+    </section>
+    <section class="quote-card support-update-history" id="support-update-history" tabindex="-1">
+      <h2>Histórico de atualizações</h2>
+      <div class="work-list" data-updates-list aria-live="polite"></div>
+      <button type="button" class="secondary" data-updates-more hidden>Mais versões</button>
     </section>
   </div>`;
   const form=root.querySelector('[data-support-form]');
@@ -119,6 +125,7 @@ export function openSupport(root,ctx) {
       output.textContent='Este navegador usa os avisos na própria Central.';
     }
   };
+  openUpdateHistory(root,ctx.api,ctx.updatesPoll);
   load();
 }
 

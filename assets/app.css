@@ -247,3 +247,15 @@ body:has(.floating-selection:not([hidden])) #workspace { padding-bottom: 7rem; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   .operation-progress i { width: 100%; }
 }
+
+.update-popup {
+  position: fixed; z-index: 26; inset: max(1rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) auto auto;
+  width: min(23rem,calc(100vw - 2rem)); padding: .9rem;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 10px 35px #142b4b35; animation: reveal .2s ease-out both;
+}
+.update-popup .code, .update-popup .muted { margin-bottom: .25rem; }
+.update-popup strong { display: block; overflow-wrap: anywhere; margin-bottom: .35rem; }
+.support-update-history { grid-column: 1 / -1; scroll-margin-top: 1rem; }
+.update-record a { text-decoration: none; }
+[data-updates-more] { margin-top: .75rem; }

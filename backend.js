@@ -20,6 +20,15 @@ export async function conectar(config) {
   }
   const api = {
     async rpc(action, data) { return check(await client.rpc(action, data)); },
+    async syncUpdates() {
+      const session=check(await client.auth.getSession()).session;
+      if(!session)return;
+      await fetch(new URL('/functions/v1/sincronizar-atualizacoes',config.supabaseUrl),{
+        method:'POST',
+        headers:{Authorization:'Bearer '+session.access_token,apikey:config.publishableKey},
+        signal:AbortSignal.timeout(20000),
+      });
+    },
     async list(role) {
       if (role === 'producao' || role === 'conteudo') {
         return { pedidos: await this.rpc('listar_tarefas'), clientes: [], alertCfg: null };

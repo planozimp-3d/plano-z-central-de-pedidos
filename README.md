@@ -165,9 +165,11 @@ A exportação cria uma planilha privada por execução com número do pedido, c
 
 Ao criar um pedido, **Responsável individual** permite indicar alguém com conta ativa de Atendimento, Produção ou Conteúdo. A atribuição aparece na fila da pessoa e pode ser alterada no card enquanto o pedido estiver em andamento. As filas por etapa e as permissões da função continuam valendo.
 
-## Suporte e notificações
+## Suporte, avisos e histórico de atualizações
 
 A aba **Suporte** aceita relatos de problemas e sugestões. A pessoa que enviou acompanha seus chamados. A administração acompanha os chamados da equipe e marca os resolvidos. Cada administrador indicado recebe seu próprio contador e pop-up enquanto a Central estiver aberta. Em **Permitir avisos do navegador**, o usuário pode autorizar avisos também com a aba em segundo plano.
+
+As novas versões publicadas com sucesso no GitHub Pages são registradas automaticamente por `sincronizar-atualizacoes`. A Central consulta as publicações enquanto há usuários conectados. Todas as contas da equipe recebem o pop-up com confirmação individual. Em **Suporte → Histórico de atualizações**, a equipe consegue consultar versões, datas e os links para os commits. O cadastro do histórico exige implantar `supabase/functions/sincronizar-atualizacoes/index.ts` com **Verify JWT** desativado, pois a função valida a sessão da equipe internamente. O projeto de referência consulta o repositório público da Plano Z.
 
 No quadro, **Selecionar pedidos** abre a barra de ações com a opção de atribuir até 50 pedidos em lote. Em celular, deslize no card para revelar ações. Para confirmar um cancelamento, segure o botão ou confirme com dois cliques. Use o botão de tema para alternar entre claro e escuro.
 

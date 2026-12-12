@@ -9,6 +9,7 @@ import { cents } from './quote.js';
 import { dueForContact, publicationForm, retomarLabel, returnForm, whatsappApprovalForm } from './service-panels.js';
 import { forgetUpload, pendingUploads, rememberUpload } from './drive-retry.js';
 import { openSupport, supportAlerts } from './support.js';
+import { releaseAlerts } from './updates.js';
 import { busyStart, confirmHold, inputFeedback, mountBoardGestures, mountTheme, particles, showSkeleton } from './interactions.js';
 import { bindCosts, costPanel, openToolkit } from './toolkit.js';
 
@@ -50,6 +51,16 @@ const dialog = $('dialog');
 const support = supportAlerts({
   panel:$('support-popup'),badge:$('support-count'),
   openPage:()=>switchPage('suporte'),status:showStatus,
+});
+const releases=releaseAlerts({
+  popup:$('update-popup'),badge:$('update-badge'),sound:support.sound,status:showStatus,
+  openHistory:()=>{
+    if(state.pending)return false;
+    switchPage('suporte');
+    const history=$('support-update-history');
+    if(history){history.focus({preventScroll:true});history.scrollIntoView({block:'start'});}
+    return Boolean(history);
+  },
 });
 mountTheme($('theme-toggle'));
 inputFeedback();
@@ -254,7 +265,7 @@ function render() {
   if (state.page === 'configuracoes') { openSettings($('board'),viewContext()); return; }
   if (state.page === 'suporte') {
     openSupport($('board'),{api:state.api,admin:state.role==='administracao',notifications:state.perfil?.notifica_suporte,
-      status:showStatus,run,poll:support.poll,markRead:support.markRead,sound:support.sound,setSound:support.setSound});
+      status:showStatus,run,poll:support.poll,markRead:support.markRead,sound:support.sound,setSound:support.setSound,updatesPoll:releases.poll});
     return;
   }
   if (state.page === 'ferramentas') { openToolkit($('board'),viewContext()); return; }
@@ -788,6 +799,7 @@ function activate(api, role, demo, identity, uploadUser = null, perfil = null) {
   $('selection-bar').hidden=true;
   showSkeleton($('board'));
   support.configure(perfil?.notifica_suporte ? api : null);
+  releases.configure(demo ? null : api);
   return refresh();
 }
 function authForm(register) {
@@ -823,6 +835,7 @@ function welcome(status) {
   Object.assign(state, { api: null, role:null, demo:false, uploadUser:null, perfil:null,
     selected:new Set(),selectionMode:false,pedidos:[],clientes:[],equipe:[] });
   support.configure(null);
+  releases.configure(null);
   $('selection-bar').hidden=true;
   $('welcome').hidden = false;
   $('context').hidden = true;

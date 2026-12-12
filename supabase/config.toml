@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.cadastro-equipe]
 verify_jwt = false
+
+[functions.sincronizar-atualizacoes]
+verify_jwt = false
