@@ -38,7 +38,7 @@ Se estiver usando macOS ou Linux, use `python3 -m http.server 8000`. Abra [http:
 
 1. Crie um repositório público separado na conta Plano Z, por exemplo `plano-z-central-de-pedidos`.
 2. Suba o conteúdo da pasta do projeto para a **raiz** do repositório, incluindo `.nojekyll`. Mantenha `index.html` na raiz. Em **Settings → Pages**, selecione **Deploy from a branch**, branch `main` e `/ (root)`. Guarde a URL exata publicada.
-3. Crie o projeto no [Supabase](https://supabase.com/dashboard). Use um projeto dedicado à Central. Em um projeto vazio, execute uma vez `instalacao/instalacao_nova.sql` no **SQL Editor**. Esse arquivo reúne as migrações 001 a 005. Em seguida, execute as migrações 006 e 007 na pasta `supabase/migrations/`. Em instalações existentes, execute apenas as migrações faltantes, na ordem numérica. Faça a migração antes de publicar o código novo. O SQL cadastra a conta Plano Z, configura as permissões e cria o bucket privado de mídia.
+3. Crie o projeto no [Supabase](https://supabase.com/dashboard). Use um projeto dedicado à Central. Em um projeto vazio, execute uma vez `instalacao/instalacao_nova.sql` no **SQL Editor**. Esse arquivo reúne as migrações 001 a 005. Em seguida, execute as migrações 006 a 008 na pasta `supabase/migrations/`. Em instalações existentes, execute apenas as migrações faltantes, na ordem numérica. Faça a migração antes de publicar o código novo. O SQL cadastra a conta Plano Z, configura as permissões e cria o bucket privado de mídia.
 4. No arquivo `config.js`, preencha `supabaseUrl` com a URL do projeto e `publishableKey` com a chave **Publishable**, começando por `sb_publishable_`. Faça commit desse arquivo com esses dois valores públicos.
 5. Em **Authentication → URL Configuration**, registre a URL do GitHub Pages, incluindo o caminho e a barra final, em **Site URL** e em **Redirect URLs**.
 6. Em **Authentication → Sign In / Providers**, mantenha o provedor **Email** habilitado e desative o cadastro público em **Allow new users to sign up**.
@@ -104,7 +104,7 @@ Chaves privadas, segredo da ponte e credenciais Google pertencem aos painéis de
 
 ## Adicionar logins individuais depois
 
-Em **Configurações → Equipe e acesso**, use **Convidar Ryan** ou **Convidar Gustavo**. Envie o link individual para a pessoa. O convite vale por 48 horas, só pode ser usado uma vez e já define a função. Pelo link ou pelo botão **Criar conta**, cada pessoa escolhe seu e-mail e uma senha de pelo menos 12 caracteres. Gerar outro convite para a mesma pessoa invalida o anterior.
+Em **Configurações → Equipe e acesso**, use **Convidar Rodrigo**, **Convidar Ryan** ou **Convidar Gustavo**. Rodrigo pode usar um e-mail pessoal para a conta de Atendimento. O e-mail da Plano Z continua com perfil administrativo. Envie cada link apenas para a pessoa correspondente. O convite vale por 48 horas, só pode ser usado uma vez e já define a função. Pelo link ou pelo botão **Criar conta**, cada pessoa escolhe seu e-mail e uma senha de pelo menos 12 caracteres. Gerar outro convite para a mesma pessoa invalida o anterior.
 
 Para vincular manualmente uma conta confirmada que já existe no Supabase, use **Configurações → Adicionar pessoa** e informe o e-mail, o UID e o papel. Reserve **Administração** para quem gerencia os acessos. O histórico identifica a conta que fez cada ação.
 

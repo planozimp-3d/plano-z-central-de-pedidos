@@ -111,19 +111,20 @@ export function openSettings(root,ctx) {
   if (!ctx.demo) {
     const team = root.querySelector('[data-team]');
     team.insertAdjacentHTML('beforebegin', `<div class="actions">
-      <button type="button" class="secondary" data-invite-role="producao">Convidar Ryan</button>
-      <button type="button" class="secondary" data-invite-role="conteudo">Convidar Gustavo</button>
+      <button type="button" class="secondary" data-invite-role="atendimento" data-person="Rodrigo">Convidar Rodrigo</button>
+      <button type="button" class="secondary" data-invite-role="producao" data-person="Ryan">Convidar Ryan</button>
+      <button type="button" class="secondary" data-invite-role="conteudo" data-person="Gustavo">Convidar Gustavo</button>
     </div>`);
     root.querySelectorAll('[data-invite-role]').forEach(button => {
       button.onclick = () => {
         const role = button.dataset.inviteRole;
-        const person = role === 'producao' ? 'Ryan' : 'Gustavo';
+        const person = button.dataset.person;
         ctx.run(async () => {
           const code = await ctx.api.rpc('novo_convite_equipe',{p_papel:role});
           const link = new URL('./',location.href);
           link.hash = new URLSearchParams({convite:code}).toString();
-          ctx.dialog(`Convite para ${person}`, `<div class="form">
-            <p>Envie o link só para ${person}. Vale por 48 horas e pode ser usado uma vez. Gerar outro invalida o anterior.</p>
+          ctx.dialog(`Convite para ${escape(person)}`, `<div class="form">
+            <p>Envie o link só para ${escape(person)}. Vale por 48 horas e pode ser usado uma vez. Gerar outro invalida o anterior.</p>
             <label>Link do convite<input data-team-link readonly value="${escape(link.href)}"></label>
             <div class="actions"><button class="primary" type="button" data-copy-team-link>Copiar link</button></div>
           </div>`);
