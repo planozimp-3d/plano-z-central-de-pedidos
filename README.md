@@ -38,7 +38,7 @@ Se estiver usando macOS ou Linux, use `python3 -m http.server 8000`. Abra [http:
 
 1. Crie um repositório público separado na conta Plano Z, por exemplo `plano-z-central-de-pedidos`.
 2. Suba o conteúdo da pasta do projeto para a **raiz** do repositório, incluindo `.nojekyll`. Mantenha `index.html` na raiz. Em **Settings → Pages**, selecione **Deploy from a branch**, branch `main` e `/ (root)`. Guarde a URL exata publicada.
-3. Crie o projeto no [Supabase](https://supabase.com/dashboard). Use um projeto dedicado à Central. Em um projeto vazio, execute uma vez `instalacao/instalacao_nova.sql` no **SQL Editor**. Esse arquivo reúne as migrações 001 a 005. Em seguida, execute as migrações 006 a 008 na pasta `supabase/migrations/`. Em instalações existentes, execute apenas as migrações faltantes, na ordem numérica. Faça a migração antes de publicar o código novo. O SQL cadastra a conta Plano Z, configura as permissões e cria o bucket privado de mídia.
+3. Crie o projeto no [Supabase](https://supabase.com/dashboard). Use um projeto dedicado à Central. Em um projeto vazio, execute uma vez `instalacao/instalacao_nova.sql` no **SQL Editor**. Esse arquivo reúne as migrações 001 a 005. Em seguida, execute as migrações 006 a 010 na pasta `supabase/migrations/`. Em instalações existentes, execute apenas as migrações faltantes, na ordem numérica. Faça a migração antes de publicar o código novo. O SQL cadastra a conta Plano Z, configura as permissões e cria o bucket privado de mídia.
 4. No arquivo `config.js`, preencha `supabaseUrl` com a URL do projeto e `publishableKey` com a chave **Publishable**, começando por `sb_publishable_`. Faça commit desse arquivo com esses dois valores públicos.
 5. Em **Authentication → URL Configuration**, registre a URL do GitHub Pages, incluindo o caminho e a barra final, em **Site URL** e em **Redirect URLs**.
 6. Em **Authentication → Sign In / Providers**, mantenha o provedor **Email** habilitado e desative o cadastro público em **Allow new users to sign up**.
@@ -161,10 +161,14 @@ A exportação cria uma planilha privada por execução com número do pedido, c
 - Depois de aprovar, o cliente encontra **Acompanhar pedido** na própria página. O portal mostra somente o número, o produto, a etapa pública e a previsão de entrega. A página usa o código individual do orçamento aprovado.
 - **Orçamentos anteriores** permite pesquisar versões por cliente, pedido ou situação e voltar ao histórico do card.
 
+## Atribuição de pedidos
+
+Ao criar um pedido, **Responsável individual** permite indicar alguém com conta ativa de Atendimento, Produção ou Conteúdo. A atribuição aparece na fila da pessoa e pode ser alterada no card enquanto o pedido estiver em andamento. As filas por etapa e as permissões da função continuam valendo.
+
 ## Histórico do ClickUp
 
 1. No ClickUp, exporte as tarefas em CSV com **Task ID**, **Task Name** e, se disponíveis, **Status**, **Description** e **Task Link**. O importador também reconhece nomes comuns dessas colunas em português.
-2. Em **Ferramentas → Histórico do ClickUp**, selecione o arquivo e confira a quantidade reconhecida antes de importar. O identificador da tarefa evita duplicatas quando você repete a importação.
-3. Para retomar uma tarefa, clique em **Usar em novo pedido**, associe o cliente e revise os dados. A tarefa antiga fica arquivada. Anexos e comentários do ClickUp exigem transferência manual. Se o seu plano limitar exportações, um CSV preparado manualmente com os mesmos cabeçalhos também funciona.
+2. Em **Ferramentas → Histórico do ClickUp**, selecione o arquivo e confira a quantidade reconhecida antes de importar. O identificador da tarefa evita duplicatas na importação do histórico. Quando a tarefa já estiver vinculada ao quadro, use **Abrir no quadro**.
+3. Para retomar uma tarefa, clique em **Usar em novo pedido**, associe o cliente e revise os dados. A tarefa antiga fica arquivada. Para um pedido trazido como **Aguardando aprovação** e sem proposta publicada na Central, o card oferece **Reabrir para montar orçamento na Central**. Anexos e comentários do ClickUp exigem transferência manual. Se o seu plano limitar exportações, um CSV preparado manualmente com os mesmos cabeçalhos também funciona.
 
 [Exportar tarefas do ClickUp](https://help.clickup.com/hc/pt-br/articles/6310551109527-Exporta%C3%A7%C3%A3o-de-dados-de-tarefas)

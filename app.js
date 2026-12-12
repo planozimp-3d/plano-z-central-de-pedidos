@@ -26,7 +26,7 @@ const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: '
 const maxBytes = 8 * 1024 * 1024;
 const state = {
   backend: null, api: null, role: null, demo: false, page: 'pedidos',
-  pedidos: [], clientes: [], detailId: null, loading: false, pending: false, dragged: null,
+  pedidos: [], clientes: [], equipe: [], detailId: null, loading: false, pending: false, dragged: null,
   toolTab: 'preco', month: '', folder: 'geral',
 };
 const navigation = {
@@ -203,9 +203,10 @@ function render() {
   const alertOnly = !restricted() && $('alert-filter').checked;
   const filtered = visible.filter(p => matches(p.numero, p.titulo, clientOf(p)?.nome)
     && (!alertOnly || (p.etapa !== 'cancelado' && alertById.get(p.id).length)));
-  const columns = restricted() ? Object.entries(stages).filter(([key]) => (
-    state.role === 'producao' ? ['orcamento','aprovado','producao','aguardando_entrega','finalizado'] : ['finalizado']
-  ).includes(key)) : Object.entries(stages);
+  const defaultColumns = state.role === 'producao'
+    ? ['orcamento','aprovado','producao','aguardando_entrega','finalizado'] : ['finalizado'];
+  const columns = restricted() ? Object.entries(stages).filter(([key]) =>
+    defaultColumns.includes(key) || visible.some(order => order.etapa === key)) : Object.entries(stages);
   const scrollLeft = $('board').querySelector('.kanban')?.scrollLeft ?? 0;
   $('board').innerHTML = `<div class="kanban" aria-label="Etapas do pedido" tabindex="0">
     ${columns.map(([key, label]) => {
@@ -274,6 +275,7 @@ function card(p, alerts) {
     <div class="card-flags">
       ${p.total_centavos != null ? `<span class="flag">${brl(p.total_centavos)}</span>` : ''}
       ${p.prazo_entrega ? `<span class="flag">${on(p.prazo_entrega)}</span>` : ''}
+      ${p.responsavel_direto ? `<span class="flag">Responsável: ${esc(p.responsavel_direto)}</span>` : ''}
       ${ownersOf(p).map(owner => `<span class="flag">${folders[owner]}</span>`).join('')}
       ${alerts.map(alert => `<span class="flag ${alert.priority === 'urgent' ? 'warn' : ''}">${esc(alert.label)}</span>`).join('')}
     </div>
@@ -304,6 +306,13 @@ function orderInputs(order = {}) {
     ${clientText('p_cor', 'Cor', order.cor, 'maxlength="100"')}</div>
     ${clientText('p_referencia', 'Link da referência', order.referencia_url, 'type="url" maxlength="1500" placeholder="https://"')}`;
 }
+function assigneePicker(selected) {
+  return `<label>Responsável individual<select name="p_responsavel" aria-label="Responsável individual">
+    <option value="">Fila automática da etapa</option>
+    ${state.equipe.map(person => `<option value="${esc(person.id)}" ${person.id === selected ? 'selected' : ''}>
+      ${esc(person.nome)} · ${esc(folders[person.papel])}</option>`).join('')}
+  </select></label>`;
+}
 function newOrder(seed = {}) {
   state.detailId = null;
   if (!state.clientes.length) {
@@ -315,12 +324,14 @@ function newOrder(seed = {}) {
   showDialog('Novo pedido', `<form class="form" id="order-form">
     <label>Cliente<select name="p_cliente_id" aria-label="Cliente" required><option value="">Selecione</option>${options}</select></label>
     ${orderInputs(seed)}
+    ${state.demo ? '' : assigneePicker()}
     <div class="actions"><button class="primary">Criar pedido</button></div>
   </form>`);
   let id;
   let driveError;
   addForm('order-form', async values => {
-    id = await state.api.rpc('criar_pedido', values);
+    id = await state.api.rpc(state.demo ? 'criar_pedido' : 'criar_pedido_atribuido',
+      state.demo ? values : { ...values, p_responsavel: values.p_responsavel || null });
     try { await state.api.file({ pedido_id: id, acao: 'pasta' }); }
     catch (error) { driveError = error; }
   }, '', async () => {
@@ -374,6 +385,10 @@ function workflow(detail) {
           </form></details>` : ''}
         ${can('atendimento') ? '<p class="muted">Cadastre o orçamento abaixo para publicar o link do cliente.</p>' : ''}`);
     case 'aguardando_aprovacao':
+      if (detail.origemClickup && !detail.orcamentos.length) {
+        return section('Aprovação', `<p>Pedido importado enquanto aguardava resposta. Consulte o orçamento original no ClickUp.</p>
+          <div class="actions">${nextButton('reopen-clickup-quote','Reabrir para montar orçamento na Central')}</div>`);
+      }
       return section('Aprovação', '<p>Aguardando resposta do cliente.</p>');
     case 'aprovado':
       if (restricted()) return section('Produção', '<p>Aguardando liberação do atendimento.</p>');
@@ -545,6 +560,11 @@ function bindDetail(detail) {
 
   const advanceTo = { pendente: 'orcamento', aprovado: 'producao', producao: 'aguardando_entrega', aguardando_entrega: 'finalizado' };
   if ($('advance')) $('advance').onclick = () => run(() => move(p.id, advanceTo[stage]), 'Etapa atualizada.');
+  if ($('assign-order')) addForm('assign-order', values => state.api.rpc('definir_responsavel_pedido', {
+    p_id:p.id, p_responsavel:values.p_responsavel || null,
+  }), 'Responsável atualizado.');
+  if ($('reopen-clickup-quote')) $('reopen-clickup-quote').onclick = () =>
+    run(() => state.api.rpc('reabrir_orcamento_clickup',{p_id:p.id}),'Pedido voltou para Orçamento.');
   if ($('printing')) $('printing').onclick = () => run(() => execution(p.id, 'imprimindo'), 'Impressão iniciada.');
   if ($('delivered')) $('delivered').onclick = () => run(() => execution(p.id, 'entregue'), 'Entrega registrada.');
   if ($('mark-posted')) $('mark-posted').onclick = () =>
@@ -574,13 +594,22 @@ async function openOrder(id) {
     ${alerts.map(a => `<span class="flag ${a.priority === 'urgent' ? 'warn' : ''}">${esc(a.label)}</span>`).join(' ')}
   </div>` : '';
   if (restricted()) {
-    showDialog(p.titulo, orderSummary(p) + workflow(detail)
-      + (state.role === 'producao' ? costPanel(detail,true) : '') + attachments(detail));
+    const automatic = detail.fila_automatica !== false;
+    const task = automatic ? workflow(detail) : section('Responsabilidade', '<p>Pedido atribuído a você pelo atendimento.</p>');
+    showDialog(p.titulo, orderSummary(p) + task
+      + (automatic && state.role === 'producao' ? costPanel(detail,true) : '') + attachments(detail));
     bindDetail(detail);
-    if (state.role === 'producao') bindCosts($('dialog-body'),detail,viewContext());
+    if (automatic && state.role === 'producao') bindCosts($('dialog-body'),detail,viewContext());
     return;
   }
-  showDialog(p.titulo, notice + orderSummary(p) + workflow(detail) + quoteVersions(detail, can('atendimento'), state.demo)
+  const source = validLink(detail.origemClickup?.link);
+  const originalTask = source ? section('Origem do pedido', `<p><a class="secondary" href="${esc(source)}"
+    target="_blank" rel="noopener noreferrer">Abrir tarefa e anexos no ClickUp</a></p>`) : '';
+  const assignee = !state.demo && can('atendimento') && openStage(p.etapa) ? section('Responsável individual',
+    `<form class="form" id="assign-order">${assigneePicker(detail.responsavelId)}
+      <div><button class="secondary">Salvar responsável</button></div>
+    </form>`) : '';
+  showDialog(p.titulo, notice + orderSummary(p) + originalTask + assignee + workflow(detail) + quoteVersions(detail, can('atendimento'), state.demo)
     + costPanel(detail,can('producao')) + attachments(detail) + paymentHistory(detail) + history(detail) + cancel);
   bindDetail(detail);
   bindCosts($('dialog-body'),detail,viewContext());
@@ -634,7 +663,7 @@ function consumeInvite() {
   return code;
 }
 function welcome(status) {
-  Object.assign(state, { api: null, role: null, demo: false, pedidos: [], clientes: [] });
+  Object.assign(state, { api: null, role: null, demo: false, pedidos: [], clientes: [], equipe: [] });
   $('welcome').hidden = false;
   $('context').hidden = true;
   $('panel').hidden = true;

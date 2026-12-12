@@ -313,8 +313,10 @@ function openClickup(root,data,ctx){
     list.innerHTML=rows.length?rows.map(item=>`<article class="queue-card"><div><p class="code">${escape(item.tarefa_id)} · ${escape(item.status_anterior)}</p>
       <h3>${escape(item.titulo)}</h3><p class="preline">${escape(item.descricao)}</p></div><div class="actions">
       ${ctx.safeLink(item.link)?`<a class="secondary" href="${escape(item.link)}" target="_blank" rel="noopener noreferrer">Ver tarefa</a>`:''}
-      ${ctx.can('atendimento')?`<button class="secondary" data-use-task="${escape(item.tarefa_id)}">Usar em novo pedido</button>`:''}
+      ${item.pedido_id ? `<button class="secondary" data-linked-order="${escape(item.pedido_id)}">Abrir no quadro</button>` :
+        ctx.can('atendimento') ? `<button class="secondary" data-use-task="${escape(item.tarefa_id)}">Usar em novo pedido</button>` : ''}
       </div></article>`).join(''):'<p>Nenhuma tarefa no arquivo.</p>';
+    list.querySelectorAll('[data-linked-order]').forEach(el=>el.onclick=()=>ctx.open(el.dataset.linkedOrder));
     list.querySelectorAll('[data-use-task]').forEach(el=>el.onclick=()=>{
       const item=data.clickup.find(row=>row.tarefa_id===el.dataset.useTask);
       ctx.newOrder({titulo:item.titulo,descricao:item.descricao||item.titulo});

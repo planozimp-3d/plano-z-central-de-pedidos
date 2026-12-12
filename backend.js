@@ -25,11 +25,14 @@ export async function conectar(config) {
         return { pedidos: await this.rpc('listar_tarefas'), clientes: [], alertCfg: null };
       }
       await this.rpc('expirar_orcamentos');
-      const [pedidos, clientes, settings, tarefas] = await Promise.all([rows('progresso_pedidos', 'criado_em', false),
-        rows('clientes', 'nome', true), client.from('configuracoes').select('*').single(), this.rpc('listar_tarefas')]);
-      const responsaveis = new Map(tarefas.map(task => [task.id, task.responsaveis]));
-      return { pedidos: pedidos.map(order => ({ ...order, responsaveis: responsaveis.get(order.id) ?? [] })),
-        clientes, alertCfg: check(settings) };
+      const [pedidos, clientes, settings, tarefas, equipe] = await Promise.all([rows('progresso_pedidos', 'criado_em', false),
+        rows('clientes', 'nome', true), client.from('configuracoes').select('*').single(), this.rpc('listar_tarefas'), this.rpc('responsaveis_disponiveis')]);
+      const assignments = new Map(tarefas.map(task => [task.id, task]));
+      return { pedidos: pedidos.map(order => {
+        const task = assignments.get(order.id);
+        return { ...order, responsaveis: task?.responsaveis ?? [],
+          responsaveis_automaticos: task?.responsaveis_automaticos, responsavel_direto: task?.responsavel_direto };
+      }), clientes, equipe, alertCfg: check(settings) };
     },
     async toolkit(tab) {
       if (tab === 'modelos') return { modelos: await rows('modelos_reuso','nome',true) };
@@ -44,12 +47,14 @@ export async function conectar(config) {
         if (!result) throw new Error('Esta tarefa já foi concluída ou não está na sua fila.');
         return result;
       }
-      const [record, arquivos, pagamentos, historico, orcamentos, configReply] = await Promise.all([
+      const [record, arquivos, pagamentos, historico, orcamentos, configReply, origem, assignment] = await Promise.all([
         client.from('progresso_pedidos').select('*').eq('id', id).single(),
         rows('arquivos', 'criado_em', false, id), rows('pagamentos', 'confirmado_em', false, id), rows('historico', 'id', false, id),
         rows('orcamentos', 'versao', false, id), client.from('configuracoes').select('*').single(),
+        client.from('arquivo_clickup').select('link,status_anterior').eq('pedido_id',id).maybeSingle(),
+        client.from('pedidos').select('responsavel_id').eq('id',id).single(),
       ]);
-      return { pedido: check(record), arquivos, pagamentos, historico, orcamentos, cfg: check(configReply) };
+      return { pedido: check(record), arquivos, pagamentos, historico, orcamentos, cfg: check(configReply), origemClickup: check(origem), responsavelId: check(assignment).responsavel_id };
     },
     async prepareQuoteFiles(orderId, files) {
       for (const file of files) {

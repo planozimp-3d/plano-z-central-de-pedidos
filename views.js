@@ -14,7 +14,8 @@ export function openQueue(root, style, orderList, query, ctx) {
     ? (a.prazo_entrega || '9999').localeCompare(b.prazo_entrega || '9999') || a.numero.localeCompare(b.numero)
     : (a.entregue_em || a.criado_em || '').localeCompare(b.entregue_em || b.criado_em || '') || a.numero.localeCompare(b.numero));
   root.innerHTML = orders.length ? `<div class="work-list">${orders.map(p => {
-    const label = p.etapa === 'producao' ? (p.imprimindo_em ? 'Imprimindo' : 'Produção liberada') :
+    const automatic = (p.responsaveis_automaticos ?? ctx.owners(p)).includes(style);
+    const label = !automatic ? 'Atribuído diretamente · ' + ctx.stages[p.etapa] : p.etapa === 'producao' ? (p.imprimindo_em ? 'Imprimindo' : 'Produção liberada') :
       p.etapa === 'aprovado' ? 'Aguardando liberação do atendimento' :
       p.etapa === 'orcamento' ? 'Dados de produção para o orçamento' :
       production ? 'Foto final pendente' : 'Foto pronta para publicação';
@@ -27,7 +28,7 @@ export function openQueue(root, style, orderList, query, ctx) {
         ${production && ctx.can('producao') && p.etapa === 'producao' ? (p.imprimindo_em ? '' :
           `<button type="button" class="secondary" data-row="${p.id}" data-action="imprimindo">Marcar imprimindo</button>`) +
           `<button type="button" class="primary" data-row="${p.id}" data-action="pronto">Marcar pronto</button>` : ''}
-        ${!production && ctx.can('conteudo') ? `<button type="button" class="secondary" data-row="${p.id}" data-action="baixar-foto">Baixar foto</button>
+        ${!production && automatic && p.etapa === 'finalizado' && p.tem_foto_final && !p.postado_em && ctx.can('conteudo') ? `<button type="button" class="secondary" data-row="${p.id}" data-action="baixar-foto">Baixar foto</button>
         <button type="button" class="primary" data-row="${p.id}" data-action="postado">Marcar postado</button>` : ''}
       </div>
     </article>`;
