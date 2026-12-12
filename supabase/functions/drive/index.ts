@@ -81,9 +81,9 @@ async function driveBridge(payload: Record<string, unknown>) {
 
 Deno.serve(async request => {
   const origin = request.headers.get('origin');
-  const configuredOrigin = Deno.env.get('CENTRAL_SITE_ORIGIN');
+  const configuredOrigin = Deno.env.get('CENTRAL_SITE_ORIGIN') || 'https://planozimp-3d.github.io';
   const headers = {
-    'Access-Control-Allow-Origin': configuredOrigin ?? 'null',
+    'Access-Control-Allow-Origin': configuredOrigin,
     'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Cache-Control': 'no-store',

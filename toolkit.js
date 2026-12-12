@@ -1,4 +1,4 @@
-import { brl, cents, escape, moneyInput, labels } from './quote.js';
+import { brl, cents, days, escape, moneyInput, labels } from './quote.js';
 import { renderIntake } from './portal.js';
 
 const tabLabels = { preco:'Preço e custo', modelos:'Banco de modelos', arquivo:'Orçamentos anteriores',
@@ -285,6 +285,8 @@ export function clickupRows(text){
   const find=(...names)=>keys.findIndex(key=>names.includes(key));
   const index={tarefa_id:find('task id','id da tarefa','id'),titulo:find('task name','nome da tarefa','nome','tarefa'),
     status_anterior:find('status','task status','situacao'),descricao:find('task content','description','task description','descricao','conteudo da tarefa'),
+    cliente_csv:find('client','customer','cliente','nome do cliente'),
+    anexos_csv:find('attachments','anexos'),
     link:find('task link','task url','link da tarefa','url da tarefa','link')};
   if(index.tarefa_id<0||index.titulo<0)throw new Error('Inclua as colunas Task ID e Task Name na exportação do ClickUp.');
   const rows=[];
@@ -295,16 +297,93 @@ export function clickupRows(text){
     row.titulo=row.titulo.slice(0,180);row.status_anterior=row.status_anterior.slice(0,120);
     row.descricao=row.descricao.slice(0,1500);
     if(!/^https?:\/\/[^\s]+$/i.test(row.link)||row.link.length>1500)row.link='';
+    row.cliente_csv ||= /^\[([^\]]+)\]/.exec(row.titulo)?.[1] || '';
+    try {
+      const files=JSON.parse(row.anexos_csv);
+      row.anexos_csv=Array.isArray(files) ? files.length : 0;
+    } catch { row.anexos_csv=0; }
     rows.push(row);
   }
   return {rows,skipped};
+}
+
+const stageAliases = {
+  'pendente':'pendente','aberto':'pendente','to do':'pendente',
+  'orcamento':'orcamento','em orcamento':'orcamento','estimativa':'orcamento',
+  'aguardando aprovacao':'aguardando_aprovacao','aprovado':'aguardando_aprovacao',
+  'em producao':'producao','producao':'producao','in progress':'producao',
+  'aguardando entrega':'aguardando_entrega','aguardando entrega / pagamento':'aguardando_entrega','pronto':'aguardando_entrega',
+};
+const migrationStages=['pendente','orcamento','aguardando_aprovacao','producao','aguardando_entrega'];
+export const suggestedClickupStage = status => {
+  const key = norm(status);
+  return Object.hasOwn(stageAliases,key) ? stageAliases[key] : '';
+};
+
+function guidedClickup(ctx,item) {
+  if (item.pedido_id) { ctx.open(item.pedido_id); return; }
+  const suggested = suggestedClickupStage(item.status_anterior);
+  const autoClient = ctx.clients.filter(client => item.cliente_csv && norm(client.nome)===norm(item.cliente_csv));
+  ctx.dialog('Importar tarefa para o quadro', `<form class="form" data-guide-clickup>
+    <p><strong>${escape(item.titulo)}</strong> · Status original: ${escape(item.status_anterior || 'não informado')}</p>
+    <label>Destino<select name="modo"><option value="novo">Criar pedido</option><option value="vincular">Vincular a pedido existente</option></select></label>
+    <fieldset data-new-card>
+      <label>Cliente<select name="cliente" aria-label="Cliente" required><option value="">Selecione um cliente cadastrado</option>
+        ${ctx.clients.map(client=>`<option value="${escape(client.id)}" ${autoClient.length===1&&client.id===autoClient[0].id?'selected':''}>${escape(client.nome)}</option>`).join('')}
+      </select></label>
+      ${ctx.clients.length ? '' : '<p class="muted">Cadastre o cliente em Clientes e volte à importação.</p>'}
+      <label>Etapa do quadro<select name="etapa" required><option value="">Selecione a etapa</option>
+        ${migrationStages.map(stage=>`<option value="${stage}" ${stage===suggested?'selected':''}>${escape(ctx.stages[stage])}</option>`).join('')}
+      </select></label>
+      ${field('referencia','Link de referência','','type="url" maxlength="1500"')}
+      <fieldset data-approved-card hidden>
+        <p class="muted">Informe uma aprovação confirmada. Para pedidos com sinal obrigatório, use Aguardando aprovação e registre a aprovação e o pagamento no card.</p>
+        ${field('total','Total aprovado (R$)','','inputmode="decimal"')}
+        ${field('prazo','Prazo de entrega (dias)','','type="number" min="1" max="3650"')}
+        ${field('aprovacao','Data da aprovação','','type="date" max="'+days.format(new Date())+'"')}
+      </fieldset>
+    </fieldset>
+    <fieldset data-existing-card hidden disabled>
+      <label>Pedido de destino<select name="pedido" aria-label="Pedido de destino" required><option value="">Selecione</option>
+        ${ctx.orders.map(order=>`<option value="${escape(order.id)}">${escape(order.numero)} · ${escape(order.titulo)}</option>`).join('')}
+      </select></label>
+    </fieldset>
+    <p class="muted">Confira o cliente, os contatos e os anexos na tarefa original antes de confirmar.</p>
+    <div><button class="primary">Confirmar importação</button></div>
+  </form>`);
+  const form=ctx.body.querySelector('[data-guide-clickup]');
+  const sync=()=>{
+    const linking=form.elements.modo.value==='vincular';
+    const afterApproval=['producao','aguardando_entrega'].includes(form.elements.etapa.value);
+    const newCard=form.querySelector('[data-new-card]');
+    const oldCard=form.querySelector('[data-existing-card]');
+    const approvalFields=form.querySelector('[data-approved-card]');
+    newCard.hidden=newCard.disabled=linking;
+    oldCard.hidden=oldCard.disabled=!linking;
+    approvalFields.hidden=approvalFields.disabled=!afterApproval;
+    approvalFields.querySelectorAll('input').forEach(input=>{input.required=afterApproval});
+    form.elements.referencia.required=form.elements.etapa.value==='orcamento';
+  };
+  form.onchange=sync;sync();
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const inputs=Object.fromEntries(new FormData(form));
+    let id;
+    ctx.run(async()=>{
+      const values={p_pedido:inputs.pedido||null,p_cliente:inputs.cliente||null,p_etapa:inputs.etapa||null,
+        p_referencia:inputs.referencia||null,p_total:inputs.total?num(inputs.total,'Total aprovado'):null,
+        p_prazo:inputs.prazo?Number(inputs.prazo):null,p_aprovacao:inputs.aprovacao||null};
+      id=await ctx.api.rpc('importar_tarefa_guiada',{p_linha:item,...values});
+    },'',async()=>{await ctx.refresh();ctx.open(id);});
+  };
 }
 
 function openClickup(root,data,ctx){
   root.innerHTML=`<section class="quote-card"><h2>Histórico do ClickUp</h2>
     ${ctx.can('atendimento')?`<form class="form" data-clickup-upload><label>CSV exportado do ClickUp<input type="file" accept=".csv,text/csv"></label>
       <p class="muted">A importação arquiva os dados originais. Converta em pedido apenas as tarefas que precisam voltar para o fluxo.</p>
-      <p data-csv-summary role="status"></p><div><button class="primary" disabled>Importar tarefas</button></div></form>`:''}
+      <p data-csv-summary role="status"></p><div data-csv-preview></div>
+      <div><button class="primary" disabled>Importar tarefas no histórico</button></div></form>`:''}
     <label>Buscar no histórico<input type="search" data-search-clickup></label><div class="work-list" data-clickup-list></div></section>`;
   const list=root.querySelector('[data-clickup-list]');
   const search=root.querySelector('[data-search-clickup]');
@@ -319,7 +398,7 @@ function openClickup(root,data,ctx){
     list.querySelectorAll('[data-linked-order]').forEach(el=>el.onclick=()=>ctx.open(el.dataset.linkedOrder));
     list.querySelectorAll('[data-use-task]').forEach(el=>el.onclick=()=>{
       const item=data.clickup.find(row=>row.tarefa_id===el.dataset.useTask);
-      ctx.newOrder({titulo:item.titulo,descricao:item.descricao||item.titulo});
+      guidedClickup(ctx,item);
     });
   }
   search.oninput=render;render();
@@ -328,18 +407,48 @@ function openClickup(root,data,ctx){
   const pick=form.querySelector('input');
   const button=form.querySelector('button');
   const note=form.querySelector('[data-csv-summary]');
+  const preview=form.querySelector('[data-csv-preview]');
   let parsed, revision=0;
   pick.onchange=async()=>{
     const seq=++revision;
     const file=pick.files[0];
-    button.disabled=true;parsed=null;note.textContent='';
+    button.disabled=true;parsed=null;note.textContent='';preview.replaceChildren();
     if(!file)return;
     try{
       if(file.size>5*1024*1024)throw new Error('Exporte listas menores, com até 5 MB por arquivo.');
       const info=clickupRows(await file.text());
       if(seq!==revision)return;
-      parsed=info;
-      note.textContent=`${parsed.rows.length} tarefas identificadas.${parsed.skipped?' '+parsed.skipped+' linhas sem ID ou nome serão ignoradas.':''}`;
+      const existing=new Map(data.clickup.map(row=>[row.tarefa_id,row]));
+      const entries=new Map();
+      let duplicates=0;
+      for(const row of info.rows) {
+        if(entries.has(row.tarefa_id)){duplicates++;continue;}
+        entries.set(row.tarefa_id,{...row,pedido_id:existing.get(row.tarefa_id)?.pedido_id});
+      }
+      parsed={rows:[...entries.values()].filter(row=>!existing.has(row.tarefa_id))};
+      const rows=[...entries.values()];
+      note.textContent=`${rows.length} tarefas únicas · ${rows.length - parsed.rows.length} já arquivadas · ${duplicates} duplicadas no CSV · ${info.skipped} linhas sem ID ou nome válido.`;
+      if(rows.length) preview.innerHTML=`<details open><summary>Prévia da importação</summary>
+        <label>Buscar na prévia<input type="search" data-preview-search></label>
+        <div class="work-list" data-preview-list></div></details>`;
+      const show=()=>{
+        const term=norm(preview.querySelector('[data-preview-search]').value);
+        const matches=rows.filter(row=>norm(row.titulo+' '+row.tarefa_id+' '+row.status_anterior).includes(term));
+        const target=preview.querySelector('[data-preview-list]');
+        target.innerHTML=matches.slice(0,100).map((row,i)=>{
+          const stage=suggestedClickupStage(row.status_anterior);
+          const missing=[!row.cliente_csv&&'cliente',!row.descricao&&'descrição',!row.link&&'link original',
+            !row.status_anterior&&'status',(!row.anexos_csv)&&'anexos'].filter(Boolean);
+          return `<article class="queue-card"><div><strong>${escape(row.titulo)}</strong>
+            <p>${escape(row.status_anterior || 'Sem status')} → ${escape(ctx.stages[stage] || 'Revisar etapa ou arquivar')}</p>
+            <p class="muted">${row.pedido_id ? 'Já vinculada' : existing.has(row.tarefa_id) ? 'Já arquivada' : 'Nova tarefa'}.
+              ${missing.length ? 'A conferir: '+escape(missing.join(', '))+'.' : ''} ${row.anexos_csv ? row.anexos_csv+' anexos no ClickUp.' : ''}</p></div>
+            <button type="button" class="secondary" data-guide-row="${i}">${row.pedido_id?'Abrir no quadro':'Criar ou vincular pedido'}</button></article>`;
+        }).join('') + (matches.length>100?'<p>Use a busca para localizar as demais tarefas.</p>':'');
+        target.querySelectorAll('[data-guide-row]').forEach(el=>el.onclick=()=>guidedClickup(ctx,matches[Number(el.dataset.guideRow)]));
+      };
+      const searchPreview=preview.querySelector('[data-preview-search]');
+      if(searchPreview){searchPreview.oninput=show;show();}
       button.disabled=!parsed.rows.length;
     }catch(error){if(seq===revision)note.textContent=error.message;}
   };

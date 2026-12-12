@@ -5,6 +5,9 @@ import { demonstracao } from './demo.js';
 import { bindQuote, quoteVersions } from './quote-office.js';
 import { orderAlerts, orderMessage } from './alerts.js';
 import { openDashboard, openQueue, openSettings } from './views.js';
+import { cents } from './quote.js';
+import { dueForContact, publicationForm, retomarLabel, returnForm, whatsappApprovalForm } from './service-panels.js';
+import { forgetUpload, pendingUploads, rememberUpload } from './drive-retry.js';
 import { bindCosts, costPanel, openToolkit } from './toolkit.js';
 
 const $ = id => document.getElementById(id);
@@ -27,7 +30,7 @@ const maxBytes = 8 * 1024 * 1024;
 const state = {
   backend: null, api: null, role: null, demo: false, page: 'pedidos',
   pedidos: [], clientes: [], equipe: [], detailId: null, loading: false, pending: false, dragged: null,
-  toolTab: 'preco', month: '', folder: 'geral',
+  toolTab: 'preco', month: '', folder: 'geral', uploadUser: null,
 };
 const navigation = {
   pedidos: ['orders-tab','Pastas de pedidos','Acompanhe os pedidos por etapa e por responsável.'],
@@ -151,12 +154,15 @@ function render() {
   $('search').placeholder = clientsPage ? 'Nome ou telefone' : 'Pedido, produto ou cliente';
   $('create').hidden = !can('atendimento') || !(orders || clientsPage);
   $('create').textContent = orders ? 'Novo pedido' : 'Novo cliente';
-  $('alert-filter-label').hidden = !orders || restricted();
+  $('alert-filter-label').hidden = !orders || restricted() || state.folder === 'retomar';
   $('task-folders').hidden = !orders;
   if (orders) {
     const keys = state.role === 'administracao' ? Object.keys(folders) : ['geral','minhas','compartilhadas'];
+    if (can('atendimento')) keys.splice(1,0,'retomar');
+    const dueCount = can('atendimento') ? state.pedidos.filter(p => dueForContact(p)).length : 0;
     $('task-folders').innerHTML = keys.map(key =>
-      `<button type="button" class="secondary" data-folder="${key}" aria-pressed="${state.folder === key}">${folders[key]}</button>`
+      `<button type="button" class="secondary" data-folder="${key}" aria-pressed="${state.folder === key}">
+        ${key === 'retomar' ? retomarLabel + (dueCount ? ' (' + dueCount + ')' : '') : folders[key]}</button>`
     ).join('');
     $('task-folders').querySelectorAll('[data-folder]').forEach(button => {
       button.onclick = () => {
@@ -187,7 +193,8 @@ function render() {
     return;
   }
 
-  const visible = state.pedidos.filter(p => inFolder(p, state.folder, state.role, ownersOf(p)));
+  const contacts = state.folder === 'retomar';
+  const visible = state.pedidos.filter(p => contacts ? dueForContact(p) : inFolder(p, state.folder, state.role, ownersOf(p)));
   const active = visible.filter(p => openStage(p.etapa));
   const alertById = new Map(visible.map(p => [p.id, restricted() ? [] : orderAlerts(p, state.alertCfg)]));
   const urgent = visible.filter(p => p.etapa !== 'cancelado'
@@ -200,9 +207,19 @@ function render() {
     restricted() ? '' : stat(urgent, 'Com alerta urgente'),
   ].join('');
 
-  const alertOnly = !restricted() && $('alert-filter').checked;
+  const alertOnly = !contacts && !restricted() && $('alert-filter').checked;
   const filtered = visible.filter(p => matches(p.numero, p.titulo, clientOf(p)?.nome)
     && (!alertOnly || (p.etapa !== 'cancelado' && alertById.get(p.id).length)));
+  if (contacts) {
+    filtered.sort((a,b) => a.retomar_em.localeCompare(b.retomar_em));
+    $('metrics').innerHTML = stat(visible.length,'Retornos de hoje e atrasados');
+    $('board').innerHTML = filtered.length ? `<div class="client-list">${filtered.map(p =>
+      card(p,alertById.get(p.id),false)).join('')}</div>` : '<p class="empty">Nenhum retorno para hoje.</p>';
+    $('board').querySelectorAll('[data-order]').forEach(button => {
+      button.onclick = () => openOrder(button.dataset.order).catch(error => showStatus(error.message,true));
+    });
+    return;
+  }
   const defaultColumns = state.role === 'producao'
     ? ['orcamento','aprovado','producao','aguardando_entrega','finalizado'] : ['finalizado'];
   const columns = restricted() ? Object.entries(stages).filter(([key]) =>
@@ -269,12 +286,13 @@ function viewContext() {
     safeLink:validLink, status:showStatus, download, newOrder, refresh, run,
   };
 }
-function card(p, alerts) {
-  return `<button class="order-card" type="button" data-order="${esc(p.id)}" draggable="${openStage(p.etapa) && can('atendimento')}">
+function card(p, alerts, draggable = openStage(p.etapa) && can('atendimento')) {
+  return `<button class="order-card" type="button" data-order="${esc(p.id)}" draggable="${draggable}">
     <span class="code">${esc(p.numero)}</span><strong>${esc(p.titulo)}</strong>${clientOf(p) ? `<p>${esc(clientOf(p).nome)}</p>` : ''}
     <div class="card-flags">
       ${p.total_centavos != null ? `<span class="flag">${brl(p.total_centavos)}</span>` : ''}
       ${p.prazo_entrega ? `<span class="flag">${on(p.prazo_entrega)}</span>` : ''}
+      ${p.retomar_em ? `<span class="flag">Retorno em ${on(p.retomar_em)}</span>` : ''}
       ${p.responsavel_direto ? `<span class="flag">Responsável: ${esc(p.responsavel_direto)}</span>` : ''}
       ${ownersOf(p).map(owner => `<span class="flag">${folders[owner]}</span>`).join('')}
       ${alerts.map(alert => `<span class="flag ${alert.priority === 'urgent' ? 'warn' : ''}">${esc(alert.label)}</span>`).join('')}
@@ -420,9 +438,11 @@ function workflow(detail) {
     case 'finalizado':
       if (state.role === 'producao') return section('Produção', '<p>Anexe a foto final do pedido.</p>');
       return section('Postagem no Instagram', p.postado_em
-        ? `<p>Registrada em ${at(p.postado_em)}.</p>`
-        : `<p>Postagem pendente.</p>${can('conteudo') && has(detail, 'foto_final')
-          ? `<div class="actions">${nextButton('mark-posted', 'Marcar como postado')}</div>` : ''}`);
+        ? `<p>Registrada em ${at(p.postado_em)}.</p>
+          ${validLink(p.postagem_url) ? `<p><a href="${esc(validLink(p.postagem_url))}" target="_blank" rel="noopener noreferrer">Abrir publicação</a></p>` : ''}
+          ${state.role === 'administracao' && !state.demo && has(detail,'foto_final')
+            ? `<details><summary>${p.postagem_url ? 'Editar link' : 'Adicionar link'}</summary>${publicationForm(p.postagem_url)}</details>` : ''}`
+        : `<p>Postagem pendente.</p>${can('conteudo') && has(detail, 'foto_final') ? publicationForm('') : ''}`);
     default: return '';
   }
 }
@@ -441,15 +461,20 @@ function allowedFiles(stage) {
   }
   return list;
 }
-function attachments(detail) {
+function attachments(detail, pending) {
   const p = detail.pedido;
   const allowed = allowedFiles(p.etapa);
-  const items = detail.arquivos.map(f => `<li><button type="button" class="secondary" data-download="${esc(f.id)}">Baixar</button> ${esc(f.nome)} <span class="flag">${esc(types[f.tipo] || f.tipo)}</span></li>`).join('');
+  const items = detail.arquivos.map(f => `<li><button type="button" class="secondary" data-download="${esc(f.id)}">Baixar</button> ${esc(f.nome)} <span class="flag">${esc(types[f.tipo] || f.tipo)}</span> <span class="flag">Salvo no Drive</span></li>`).join('');
   return section('Arquivos do pedido', `
     ${restricted() ? '' : p.pasta_drive_id ? `<p><a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/drive/folders/${encodeURIComponent(p.pasta_drive_id)}">Abrir pasta no Drive</a></p>` :
       p.pasta_simulada ? '<p class="muted">Pasta simulada nesta demonstração.</p>' :
-        `<p class="muted">Pasta do Drive pendente.</p>${can('atendimento') ? '<button type="button" class="secondary" id="link-folder">Vincular pasta</button>' : ''}`}
+        `<p class="muted">Pasta do Drive pendente.</p>${can('atendimento') ? '<button type="button" class="secondary" id="link-folder">Tentar vincular pasta</button>' : ''}`}
     ${items ? `<ul class="file-list">${items}</ul>` : '<p class="muted">Nenhum arquivo anexado.</p>'}
+    ${pending.length ? `<ul class="file-list">${pending.map(item => `<li>
+      <strong>${esc(item.file.name)}</strong> <span class="flag warn">Envio pendente neste navegador</span>
+      <button type="button" class="secondary" data-retry-file="${esc(item.id)}">Tentar de novo</button>
+      <button type="button" class="secondary" data-remove-file="${esc(item.id)}">Descartar tentativa</button>
+    </li>`).join('')}</ul>` : ''}
     ${allowed.length ? `<details><summary>Anexar arquivo</summary><form id="upload-form" class="form">
       <label>Tipo<select name="tipo" aria-label="Tipo">${allowed.map(type => `<option value="${type}">${types[type]}</option>`).join('')}</select></label>
       <label>Arquivo<input type="file" name="arquivo" required></label>
@@ -517,14 +542,25 @@ async function upload(data, orderId) {
   if (!acceptExtensions(data.tipo).split(',').includes(extension)) throw new Error('Formato incompatível com o tipo escolhido.');
   const file = data.tipo === 'referencia' ? await compressReference(picked) : picked;
   if (file.size > maxBytes) throw new Error('O arquivo excede 8 MB.');
-  const input = $('upload-form').elements.arquivo;
-  const key = [data.tipo, file.name, picked.size, picked.lastModified].join('|');
-  if (input.dataset.upload !== key) {
-    input.dataset.upload = key;
-    input.dataset.fileId = crypto.randomUUID();
-  }
-  await state.api.file({ pedido_id: orderId, acao: 'anexar', tipo: data.tipo, nome: file.name, arquivo_id: input.dataset.fileId }, file);
+  const id = crypto.randomUUID();
+  const payload = { pedido_id:orderId, acao:'anexar', tipo:data.tipo, nome:file.name, arquivo_id:id };
+  return queueAttachment(payload,file);
 }
+async function queueAttachment(payload, file) {
+  const orderId = payload.pedido_id;
+  if (!state.uploadUser) return state.api.file(payload,file);
+  const item = await rememberUpload(state.uploadUser + '/' + orderId, payload.arquivo_id, payload, file);
+  try { await sendPendingUpload(item); }
+  catch (error) {
+    if (state.detailId === orderId && dialog.open) await openOrder(orderId);
+    throw error;
+  }
+}
+async function sendPendingUpload(item) {
+  await state.api.file(item.payload,item.file);
+  await forgetUpload(item.id);
+}
+
 async function download(orderId, fileId) {
   const file = await state.api.file({ pedido_id: orderId, acao: 'baixar', arquivo_id: fileId });
   const blob = file.blob ?? new Blob([Uint8Array.from(atob(file.conteudo), char => char.charCodeAt(0))], { type: file.mime });
@@ -535,7 +571,7 @@ async function download(orderId, fileId) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-function bindDetail(detail) {
+function bindDetail(detail, pending) {
   const p = detail.pedido;
   const stage = p.etapa;
   const attach = $('upload-form');
@@ -567,8 +603,23 @@ function bindDetail(detail) {
     run(() => state.api.rpc('reabrir_orcamento_clickup',{p_id:p.id}),'Pedido voltou para Orçamento.');
   if ($('printing')) $('printing').onclick = () => run(() => execution(p.id, 'imprimindo'), 'Impressão iniciada.');
   if ($('delivered')) $('delivered').onclick = () => run(() => execution(p.id, 'entregue'), 'Entrega registrada.');
-  if ($('mark-posted')) $('mark-posted').onclick = () =>
-    run(() => state.api.rpc('marcar_postagem', { p_id: p.id }), 'Postagem registrada.');
+  if ($('publication-form')) addForm('publication-form', values =>
+    state.api.rpc('registrar_publicacao',{p_id:p.id,p_link:values.p_link}), 'Postagem registrada.');
+  if ($('return-form')) addForm('return-form', values =>
+    state.api.rpc('agendar_retorno',{p_id:p.id,...values}), 'Retorno agendado.');
+  if ($('finish-return')) $('finish-return').onclick = () => run(() =>
+    state.api.rpc('agendar_retorno',{p_id:p.id,p_data:null,p_nota:null}), 'Retorno concluído.');
+  if ($('whatsapp-approval-form')) addForm('whatsapp-approval-form', values =>
+    state.api.rpc('registrar_aprovacao_whatsapp',{
+      p_id:p.id,p_data:values.p_data,p_evidencia:values.p_evidencia,
+      p_total_centavos:values.total ? cents(values.total) : null,p_prazo:values.p_prazo ? Number(values.p_prazo) : null,
+    }), 'Aprovação registrada.');
+  $('dialog-body').querySelectorAll('[data-retry-file]').forEach(button => {
+    button.onclick = () => run(() => sendPendingUpload(pending.find(item => item.id === button.dataset.retryFile)), 'Arquivo anexado.');
+  });
+  $('dialog-body').querySelectorAll('[data-remove-file]').forEach(button => {
+    button.onclick = () => run(() => forgetUpload(button.dataset.removeFile), 'Tentativa removida deste navegador.');
+  });
   if ($('link-folder')) $('link-folder').onclick = () => run(() => state.api.file({ pedido_id: p.id, acao: 'pasta' }), 'Pasta vinculada.');
   $('dialog-body').querySelectorAll('[data-download]').forEach(el => {
     el.onclick = () => run(() => download(p.id, el.dataset.download), 'Download iniciado.', async () => {});
@@ -580,6 +631,8 @@ function bindDetail(detail) {
 async function openOrder(id) {
   state.detailId = id;
   const detail = await state.api.detail(id,state.role);
+  const pending = await pendingUploads(state.uploadUser && state.uploadUser + '/' + id,
+    new Set(detail.arquivos.map(file => file.id)));
   if (state.detailId !== id || !state.api) return;
   const p = detail.pedido;
   const cancel = can('atendimento') && openStage(p.etapa) ? `
@@ -597,8 +650,8 @@ async function openOrder(id) {
     const automatic = detail.fila_automatica !== false;
     const task = automatic ? workflow(detail) : section('Responsabilidade', '<p>Pedido atribuído a você pelo atendimento.</p>');
     showDialog(p.titulo, orderSummary(p) + task
-      + (automatic && state.role === 'producao' ? costPanel(detail,true) : '') + attachments(detail));
-    bindDetail(detail);
+      + (automatic && state.role === 'producao' ? costPanel(detail,true) : '') + attachments(detail, pending));
+    bindDetail(detail, pending);
     if (automatic && state.role === 'producao') bindCosts($('dialog-body'),detail,viewContext());
     return;
   }
@@ -609,20 +662,22 @@ async function openOrder(id) {
     `<form class="form" id="assign-order">${assigneePicker(detail.responsavelId)}
       <div><button class="secondary">Salvar responsável</button></div>
     </form>`) : '';
-  showDialog(p.titulo, notice + orderSummary(p) + originalTask + assignee + workflow(detail) + quoteVersions(detail, can('atendimento'), state.demo)
-    + costPanel(detail,can('producao')) + attachments(detail) + paymentHistory(detail) + history(detail) + cancel);
-  bindDetail(detail);
+  const contact = can('atendimento') && p.etapa !== 'finalizado' ? returnForm(p) : '';
+  const approval = can('atendimento') ? whatsappApprovalForm(detail) : '';
+  showDialog(p.titulo, notice + orderSummary(p) + originalTask + assignee + contact + workflow(detail) + approval + quoteVersions(detail, can('atendimento'), state.demo)
+    + costPanel(detail,can('producao')) + attachments(detail, pending) + paymentHistory(detail) + history(detail) + cancel);
+  bindDetail(detail, pending);
   bindCosts($('dialog-body'),detail,viewContext());
   bindQuote(detail, {
-    api: state.api, client: clientOf(p), body: $('dialog-body'), dialog: showDialog, status: showStatus,
+    api: state.api, sendAttachment: queueAttachment, client: clientOf(p), body: $('dialog-body'), dialog: showDialog, status: showStatus,
     run, refresh, open: openOrder, setCleanup: fn => { disposeQuote = fn; },
   });
 }
 const move = (id, to, reason = null) => state.api.rpc('mover_pedido', { p_id: id, p_para: to, p_motivo: reason });
 const execution = (id, action) => state.api.rpc('registrar_execucao', { p_id: id, p_acao: action });
 
-function activate(api, role, demo, identity) {
-  Object.assign(state, { api, role, demo, page:'pedidos', folder:'geral', toolTab:'preco', month:'' });
+function activate(api, role, demo, identity, uploadUser = null) {
+  Object.assign(state, { api, role, demo, uploadUser, page:'pedidos', folder:'geral', toolTab:'preco', month:'' });
   $('account').textContent = identity;
   $('logout').textContent = demo ? 'Sair da demonstração' : 'Sair';
   $('search').value = '';
@@ -663,7 +718,7 @@ function consumeInvite() {
   return code;
 }
 function welcome(status) {
-  Object.assign(state, { api: null, role: null, demo: false, pedidos: [], clientes: [], equipe: [] });
+  Object.assign(state, { api: null, role: null, demo: false, uploadUser: null, pedidos: [], clientes: [], equipe: [] });
   $('welcome').hidden = false;
   $('context').hidden = true;
   $('panel').hidden = true;
@@ -687,7 +742,7 @@ async function openSession(session) {
     welcome('Esta conta ainda não tem acesso à Central da Plano Z.');
     return;
   }
-  await activate(state.backend.api, role, false, session.user.email);
+  await activate(state.backend.api, role, false, session.user.email, session.user.id);
 }
 $('login-form').onsubmit = async event => {
   event.preventDefault();

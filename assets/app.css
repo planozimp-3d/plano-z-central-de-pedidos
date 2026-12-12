@@ -163,3 +163,7 @@ details > form { margin-top: .75rem; }
 #login-form, #registration-form { max-width: 25rem; margin-bottom: 1rem; }
 .task-folders { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0 0 1rem; }
 .task-folders button[aria-pressed="true"] { color: white; background: #193b60; border-color: #193b60; }
+
+.form fieldset { min-width: 0; margin: 0; padding: .7rem; border: 1px solid var(--line); border-radius: 8px; }
+.form fieldset > label { display: block; margin-bottom: .65rem; }
+[data-csv-preview] .work-list { margin-top: .65rem; max-height: 33rem; overflow: auto; }

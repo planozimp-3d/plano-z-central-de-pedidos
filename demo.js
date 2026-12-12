@@ -148,7 +148,8 @@ export function demonstracao() {
     async detail(id) {
       return { pedido: snapshot(get(id)), arquivos: arquivos.filter(a => a.pedido_id === id),
         pagamentos: pagamentos.filter(p => p.pedido_id === id), historico: historico.filter(h => h.pedido_id === id),
-        orcamentos: orcamentos.filter(q => q.pedido_id === id).sort((a,b) => b.versao - a.versao), cfg: {...settings} };
+        orcamentos: orcamentos.filter(q => q.pedido_id === id).sort((a,b) => b.versao - a.versao), cfg: {...settings},
+        origemClickup:clickup.find(item=>item.pedido_id===id) };
     },
     async prepareQuoteFiles() {},
     async fileBlob(orderId, fileId) {
@@ -256,6 +257,28 @@ export function demonstracao() {
         }
         return added;
       }
+      if (action === 'importar_tarefa_guiada') {
+        const item=clickup.find(row=>row.tarefa_id===data.p_linha.tarefa_id) || {...data.p_linha};
+        if(item.pedido_id) return item.pedido_id;
+        if(data.p_pedido) get(data.p_pedido);
+        const advanced=['producao','aguardando_entrega'].includes(data.p_etapa);
+        if(!data.p_pedido && advanced && (!(data.p_total>0 && data.p_total<settings.minimo_sinal_centavos)
+          || !data.p_prazo || !data.p_aprovacao)) throw new Error('Informe uma aprovação real e um total sem sinal.');
+        const id=data.p_pedido || await this.rpc('criar_pedido',{
+          p_cliente_id:data.p_cliente,p_titulo:item.titulo,p_descricao:item.descricao||item.titulo,
+          p_tamanho:'',p_cor:'',p_referencia:data.p_referencia||'',
+        });
+        const order=get(id);
+        if(!data.p_pedido) {
+          order.etapa=data.p_etapa;
+          if(advanced) Object.assign(order,{total_centavos:data.p_total,sinal_centavos:0,prazo_dias:data.p_prazo,
+            aprovado_em:data.p_aprovacao+'T12:00:00-03:00',prazo_entrega:addCalendarDays(data.p_aprovacao,data.p_prazo)});
+        }
+        item.pedido_id=id;
+        if(!clickup.includes(item))clickup.push(item);
+        evento(order,'Tarefa vinculada ao ClickUp',item.tarefa_id);
+        return id;
+      }
       if (action === 'salvar_orcamento') {
         const pedido = get(data.p_pedido);
         if (pedido.etapa !== 'orcamento') throw new Error('O pedido precisa estar em Orçamento.');
@@ -319,12 +342,39 @@ export function demonstracao() {
         evento(pedido,'Custos do pedido atualizados');
         return;
       }
-      if (action === 'marcar_postagem') {
-        if (pedido.etapa !== 'finalizado' || !tem(pedido,'foto_final')) throw new Error('Finalize o pedido e anexe a foto.');
-        if (!pedido.postado_em) {
-          pedido.postado_em = new Date().toISOString();
-          evento(pedido, 'Postagem registrada');
+      if (action === 'agendar_retorno') {
+        Object.assign(pedido,{retomar_em:data.p_data,retomar_nota:data.p_data ? data.p_nota : null});
+        evento(pedido,data.p_data ? 'Retorno agendado' : 'Retorno concluído',data.p_nota);
+        return;
+      }
+      if (action === 'registrar_aprovacao_whatsapp') {
+        const quote=orcamentos.filter(q=>q.pedido_id===pedido.id).at(-1);
+        const evidence=data.p_evidencia?.trim();
+        if(!evidence || !data.p_data)throw new Error('Informe a data e a evidência.');
+        if(quote ? !['enviado','expirado'].includes(quote.status) :
+          pedido.etapa!=='aguardando_aprovacao'||!clickup.some(item=>item.pedido_id===pedido.id)) {
+          throw new Error('Orçamento indisponível para aprovação.');
         }
+        const total=quote?.total_centavos ?? data.p_total_centavos;
+        const prazo=quote?.prazo_dias ?? data.p_prazo;
+        if(!(total>0&&prazo>0))throw new Error('Informe total e prazo.');
+        const sinal=quote?.sinal_centavos ?? signal(total,settings.minimo_sinal_centavos,settings.percentual_sinal);
+        const aprovado=data.p_data+'T12:00:00-03:00';
+        if(quote) Object.assign(quote,{status:'aprovado',aprovado_em:aprovado});
+        Object.assign(pedido,{etapa:'aprovado',aprovado_em:aprovado,total_centavos:total,sinal_centavos:sinal,
+          prazo_dias:prazo,prazo_entrega:sinal ? null : addCalendarDays(data.p_data,prazo)});
+        evento(pedido,'Aprovação registrada pelo WhatsApp',data.p_data+' · '+evidence);
+        return;
+      }
+      if (action === 'registrar_publicacao') {
+        if (pedido.etapa !== 'finalizado' || !tem(pedido,'foto_final')) throw new Error('Finalize o pedido e anexe a foto.');
+        const link=data.p_link.trim().split(/[?#]/,1)[0];
+        if(!/^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[\w-]+\/?$/i.test(link)){
+          throw new Error('Informe o link de uma publicação ou Reel do Instagram.');
+        }
+        pedido.postagem_url=link;
+        pedido.postado_em ||= new Date().toISOString();
+        evento(pedido,'Postagem registrada',link);
         return;
       }
       if (action === 'editar_pedido') {

@@ -29,7 +29,7 @@ export function openQueue(root, style, orderList, query, ctx) {
           `<button type="button" class="secondary" data-row="${p.id}" data-action="imprimindo">Marcar imprimindo</button>`) +
           `<button type="button" class="primary" data-row="${p.id}" data-action="pronto">Marcar pronto</button>` : ''}
         ${!production && automatic && p.etapa === 'finalizado' && p.tem_foto_final && !p.postado_em && ctx.can('conteudo') ? `<button type="button" class="secondary" data-row="${p.id}" data-action="baixar-foto">Baixar foto</button>
-        <button type="button" class="primary" data-row="${p.id}" data-action="postado">Marcar postado</button>` : ''}
+        <button type="button" class="primary" data-open="${p.id}">Registrar publicação</button>` : ''}
       </div>
     </article>`;
   }).join('')}</div>` : `<p class="notice">${production ? 'Nenhum pedido na fila de produção.' : 'Nenhum pedido pronto para postagem.'}</p>`;
@@ -40,7 +40,6 @@ export function openQueue(root, style, orderList, query, ctx) {
       const action = btn.dataset.action;
       if (action === 'imprimindo') ctx.run(() => ctx.api.rpc('registrar_execucao',{p_id:id,p_acao:'imprimindo'}), 'Impressão iniciada.');
       if (action === 'pronto') ctx.run(() => ctx.api.rpc('mover_pedido',{p_id:id,p_para:'aguardando_entrega',p_motivo:null}), 'Peça marcada como pronta.');
-      if (action === 'postado') ctx.run(() => ctx.api.rpc('marcar_postagem',{p_id:id}), 'Postagem registrada.');
       if (action === 'baixar-foto') ctx.run(async () => {
         const details = await ctx.api.detail(id,ctx.role);
         const photo = details.arquivos.find(f => f.tipo === 'foto_final');

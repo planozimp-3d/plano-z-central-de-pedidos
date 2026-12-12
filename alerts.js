@@ -9,11 +9,14 @@ export function orderAlerts(order, config = alertDefaults, now = new Date()) {
   const today = days.format(now);
   const { alerta_sinal_dias: signalDays, alerta_entrega_dias: deliveryDays } = { ...alertDefaults, ...config };
 
+  if (order.retomar_em && order.retomar_em <= today && order.etapa !== 'finalizado') {
+    add('retorno', 'Retorno pendente', 'urgent');
+  }
   if (order.etapa === 'aguardando_aprovacao') {
     const hoursLeft = (Date.parse(order.orcamento_valido_ate) - now.valueOf()) / 3600000;
     if (hoursLeft <= 0) add('expirado', 'Orçamento vencido', 'urgent');
     else if (hoursLeft <= 24) add('validade', 'Orçamento vence em até 24 h', 'urgent');
-    else add('resposta', 'Orçamento sem resposta');
+    else if (!order.retomar_em || order.retomar_em <= today) add('resposta', 'Orçamento sem resposta');
   }
   if (order.etapa === 'cancelado' && order.orcamento_status === 'expirado') {
     add('expirado', 'Orçamento vencido', 'urgent');

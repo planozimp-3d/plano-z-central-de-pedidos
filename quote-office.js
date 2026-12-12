@@ -195,7 +195,7 @@ export function bindQuote(detail, context) {
           const images = await Promise.all(files.filter(file => file.tipo === 'referencia').slice(0, 4)
             .map(file => context.api.fileBlob(orderId, file.id)));
           const document = await downloadPDF(q, { images, asFile: action === 'archive' });
-          if (document) await context.api.file({
+          if (document) await (context.sendAttachment ?? context.api.file.bind(context.api))({
             pedido_id: orderId, acao: 'anexar', tipo: 'pdf_orcamento', nome: document.name, arquivo_id: crypto.randomUUID(),
           }, document);
         }, action === 'archive' ? 'PDF guardado no Drive.' : 'Download iniciado.', action === 'pdf' ? async () => {} : null);
