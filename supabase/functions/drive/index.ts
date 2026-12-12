@@ -107,12 +107,20 @@ Deno.serve(async request => {
     if (!userResponse.ok) throw new RequestError('Sessão inválida. Entre novamente.', 401);
     const user = await userResponse.json();
 
-    async function userRead(path: string) {
-      const response = await fetch(`${base}/rest/v1/${path}`, { headers: userHeaders });
-      if (!response.ok) throw new RequestError('Sua conta não tem acesso a este arquivo.', 403);
+    const serviceHeaders = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' };
+    async function read(path: string, headers: typeof userHeaders) {
+      const response = await fetch(`${base}/rest/v1/${path}`, { headers });
+      if (!response.ok) throw new RequestError('Não foi possível consultar o arquivo.', 403);
       return response.json();
     }
-    const role = await userRead('rpc/meu_papel');
+    async function driveFile(id: string) {
+      const response = await fetch(`${base}/rest/v1/rpc/ler_arquivo_drive`, {
+        method: 'POST', headers: serviceHeaders, body: JSON.stringify({ p_id: id }),
+      });
+      if (!response.ok) throw new RequestError('Não foi possível consultar o arquivo.', 503);
+      return response.json();
+    }
+    const role = await read('rpc/meu_papel', userHeaders);
     if (!role || !user.email) throw new RequestError('Conta fora da lista permitida.', 403);
 
     let body: Record<string, unknown>;
@@ -127,10 +135,14 @@ Deno.serve(async request => {
     if (action === 'baixar') {
       const fileId = String(body.arquivo_id ?? '');
       if (!uuid.test(fileId)) throw new RequestError('Arquivo inválido.');
-      const [file] = await userRead(`arquivos?id=eq.${fileId}&pedido_id=eq.${orderId}&select=nome,mime,drive_id`);
-      const [order] = await userRead(`pedidos?id=eq.${orderId}&select=pasta_drive_id`);
-      if (!file || !order?.pasta_drive_id) throw new RequestError('Arquivo indisponível.', 404);
-      const data = await driveBridge({ action, folderId: order.pasta_drive_id, driveId: file.drive_id });
+      const access = await fetch(`${base}/rest/v1/rpc/permite_arquivo_tarefa`, {
+        method: 'POST', headers: userHeaders,
+        body: JSON.stringify({ p_pedido: orderId, p_arquivo: fileId }),
+      });
+      if (!access.ok || await access.json() !== true) throw new RequestError('Arquivo indisponível.', 404);
+      const file = await driveFile(fileId);
+      if (file?.pedido_id !== orderId || !file.pasta_drive_id) throw new RequestError('Arquivo indisponível.', 404);
+      const data = await driveBridge({ action, folderId: file.pasta_drive_id, driveId: file.drive_id });
       return reply({ nome: file.nome, mime: file.mime, conteudo: data.content });
     }
 
@@ -148,7 +160,7 @@ Deno.serve(async request => {
 
     const file = action === 'anexar' ? validateUpload(body, kind) : null;
     if (file) {
-      const [existing] = await userRead(`arquivos?id=eq.${file.fileId}&select=pedido_id,tipo,nome,mime,tamanho_bytes`);
+      const existing = await driveFile(file.fileId);
       if (existing) {
         if (existing.pedido_id !== orderId || existing.tipo !== kind ||
           existing.nome !== file.name || existing.mime !== file.mime || existing.tamanho_bytes !== file.bytes) {
@@ -162,7 +174,7 @@ Deno.serve(async request => {
       name: file?.name, content: file?.content, mime: file?.mime,
     });
     const persisted = await fetch(`${base}/rest/v1/rpc/gravar_drive`, {
-      method: 'POST', headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
+      method: 'POST', headers: serviceHeaders,
       body: JSON.stringify({
         p_id: orderId, p_pasta: saved.folderId, p_autor: user.email, p_arquivo: file?.fileId,
         p_tipo: file ? kind : undefined, p_nome: file?.name, p_mime: file?.mime,

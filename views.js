@@ -9,22 +9,18 @@ const num = (name,label,value,min,max,step='1') =>
 export function openQueue(root, style, orderList, query, ctx) {
   const production = style === 'producao';
   const safeMatch = order => !query || ctx.matches(order, query);
-  const orders = orderList.filter(p => safeMatch(p) && (production
-    ? p.etapa === 'producao' ||
-      (p.etapa === 'aprovado' && (Number(p.sinal_centavos) === 0 || p.sinal_confirmado)) ||
-      (p.etapa === 'aguardando_entrega' && !p.tem_foto_final) ||
-      (p.etapa === 'finalizado' && !p.tem_foto_final)
-    : p.etapa === 'finalizado' && p.tem_foto_final && !p.postado_em));
+  const orders = orderList.filter(p => safeMatch(p) && ctx.owners(p).includes(style));
   orders.sort((a,b) => production
     ? (a.prazo_entrega || '9999').localeCompare(b.prazo_entrega || '9999') || a.numero.localeCompare(b.numero)
     : (a.entregue_em || a.criado_em || '').localeCompare(b.entregue_em || b.criado_em || '') || a.numero.localeCompare(b.numero));
   root.innerHTML = orders.length ? `<div class="work-list">${orders.map(p => {
     const label = p.etapa === 'producao' ? (p.imprimindo_em ? 'Imprimindo' : 'Produção liberada') :
       p.etapa === 'aprovado' ? 'Aguardando liberação do atendimento' :
+      p.etapa === 'orcamento' ? 'Dados de produção para o orçamento' :
       production ? 'Foto final pendente' : 'Foto pronta para publicação';
     return `<article class="queue-card">
       <div><p class="code">${escape(p.numero)}</p><h2>${escape(p.titulo)}</h2>
-      <p>${escape(ctx.client(p)?.nome || 'Cliente')} · ${escape(label)}</p>
+      <p>${ctx.client(p)?.nome ? escape(ctx.client(p).nome) + ' · ' : ''}${escape(label)}</p>
       ${production && p.prazo_entrega ? `<p class="muted">Entrega até ${displayDate(p.prazo_entrega)}</p>` : ''}</div>
       <div class="actions">
         <button type="button" class="secondary" data-open="${p.id}">Abrir pedido</button>
@@ -45,7 +41,7 @@ export function openQueue(root, style, orderList, query, ctx) {
       if (action === 'pronto') ctx.run(() => ctx.api.rpc('mover_pedido',{p_id:id,p_para:'aguardando_entrega',p_motivo:null}), 'Peça marcada como pronta.');
       if (action === 'postado') ctx.run(() => ctx.api.rpc('marcar_postagem',{p_id:id}), 'Postagem registrada.');
       if (action === 'baixar-foto') ctx.run(async () => {
-        const details = await ctx.api.detail(id);
+        const details = await ctx.api.detail(id,ctx.role);
         const photo = details.arquivos.find(f => f.tipo === 'foto_final');
         if (!photo) throw new Error('Foto final indisponível.');
         await ctx.download(id,photo.id);
@@ -101,7 +97,7 @@ export function openDashboard(root,ctx) {
 
 export function openSettings(root,ctx) {
   const cfg = ctx.settings;
-  const teamPanel = '<section class="quote-card"><h2>Equipe e acesso Google</h2><div data-team></div></section>';
+  const teamPanel = '<section class="quote-card"><h2>Equipe e acesso</h2><div data-team></div></section>';
   root.innerHTML = `<div class="dashboard-panels">
     <section class="quote-card"><h2>Operação</h2><form class="form" id="save-operation">
       ${num('percentual','Sinal (%)',cfg.percentual_sinal,.01,100,.01)}
@@ -135,14 +131,19 @@ export function openSettings(root,ctx) {
 function editPerson(ctx, person={}) {
   ctx.dialog(person.email ? 'Editar acesso' : 'Adicionar pessoa', `<form class="form" id="save-person">
     <label>Nome<input name="nome" required maxlength="100" value="${escape(person.nome)}"></label>
-    <label>E-mail Google<input name="email" type="email" required maxlength="254" value="${escape(person.email)}" ${person.email ? 'readonly' : ''}></label>
+    <label>E-mail<input name="email" type="email" required maxlength="254" value="${escape(person.email)}" ${person.email ? 'readonly' : ''}></label>
+    ${ctx.demo ? '' : `<label>ID do usuário no Supabase<input name="conta" maxlength="36"
+      pattern="[0-9a-fA-F-]{36}" ${person.email ? '' : 'required'}></label>
+      <p class="muted">Copie o ID em Authentication → Users. Ao editar um acesso, deixe o ID em branco para manter o vínculo.</p>`}
     <label>Papel<select name="papel">${roleOptions(person.papel || 'atendimento')}</select></label>
     <label class="alert-filter"><input name="ativo" type="checkbox" ${person.ativo === false ? '' : 'checked'}> Acesso ativo</label>
     <div><button class="primary">Salvar acesso</button></div></form>`);
   ctx.body.querySelector('#save-person').onsubmit = event=>{
     event.preventDefault();
     const v=Object.fromEntries(new FormData(event.currentTarget));
-    ctx.run(()=>ctx.api.rpc('configurar_equipe',{p_email:v.email,p_nome:v.nome,p_papel:v.papel,p_ativo:Boolean(v.ativo)}),
+    const fields = {p_email:v.email,p_nome:v.nome,p_papel:v.papel,p_ativo:Boolean(v.ativo)};
+    ctx.run(()=>ctx.api.rpc(ctx.demo ? 'configurar_equipe' : 'configurar_acesso_equipe',
+      ctx.demo ? fields : { ...fields, p_conta: v.conta || null }),
       'Acesso salvo.',async()=>{ctx.close(); await ctx.refresh();});
   };
 }

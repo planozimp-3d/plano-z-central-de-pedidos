@@ -1,3 +1,4 @@
+import { demoOwners, folders, inFolder } from './folders.js';
 import { config } from './config.js';
 import { conectar } from './backend.js';
 import { demonstracao } from './demo.js';
@@ -26,10 +27,10 @@ const maxBytes = 8 * 1024 * 1024;
 const state = {
   backend: null, api: null, role: null, demo: false, page: 'pedidos',
   pedidos: [], clientes: [], detailId: null, loading: false, pending: false, dragged: null,
-  toolTab: 'preco', month: '',
+  toolTab: 'preco', month: '', folder: 'geral',
 };
 const navigation = {
-  pedidos: ['orders-tab','Pedidos','Acompanhe cada encomenda e as pendências da etapa.'],
+  pedidos: ['orders-tab','Pastas de pedidos','Acompanhe os pedidos por etapa e por responsável.'],
   clientes: ['clients-tab','Clientes','Cadastro de contatos da Plano Z.','atendimento'],
   producao: ['production-tab','Produção','Fila de pedidos liberados e fotos finais pendentes.','producao'],
   conteudo: ['content-tab','Conteúdo','Pedidos finalizados com foto aguardando postagem.','conteudo'],
@@ -48,6 +49,12 @@ const brl = value => currency.format(Number(value) / 100);
 const at = value => value ? dateTime.format(new Date(value)) : '—';
 const on = value => value ? dateOnly.format(new Date(value + 'T00:00:00Z')) : '—';
 const can = role => state.role === 'administracao' || state.role === role;
+const restricted = () => ['producao','conteudo'].includes(state.role);
+const canOpenPage = page => {
+  if (restricted()) return page === 'pedidos' || page === state.role;
+  return !navigation[page][3] || can(navigation[page][3]);
+};
+const ownersOf = order => order.responsaveis ?? (state.demo ? demoOwners(order) : []);
 const clientOf = order => state.clientes.find(c => c.id === order.cliente_id);
 const openStage = stage => !['finalizado', 'cancelado'].includes(stage);
 const norm = value => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -99,7 +106,10 @@ async function run(task, success = '', after = null) {
     if (after) await after();
     else {
       await refresh();
-      if (state.detailId && dialog.open) await openOrder(state.detailId);
+      if (state.detailId && dialog.open) {
+        if (restricted() && !state.pedidos.some(order => order.id === state.detailId)) dialog.close();
+        else await openOrder(state.detailId);
+      }
     }
     if (success) showStatus(success);
     else {
@@ -119,7 +129,7 @@ async function refresh() {
   state.loading = true;
   const api = state.api;
   try {
-    const data = await api.list();
+    const data = await api.list(state.role);
     if (api !== state.api) return;
     Object.assign(state, data);
     render();
@@ -133,15 +143,29 @@ function render() {
   const [,title,description] = navigation[state.page];
   $('page-title').textContent = title;
   $('page-help').textContent = description;
-  Object.entries(navigation).forEach(([page,[id,,,permission]])=>{
-    $(id).hidden = Boolean(permission && !can(permission));
+  Object.entries(navigation).forEach(([page,[id]])=>{
+    $(id).hidden = !canOpenPage(page);
     $(id).setAttribute('aria-current',page === state.page ? 'page' : 'false');
   });
   $('toolbar').hidden = !(orders || clientsPage || queue);
   $('search').placeholder = clientsPage ? 'Nome ou telefone' : 'Pedido, produto ou cliente';
   $('create').hidden = !can('atendimento') || !(orders || clientsPage);
   $('create').textContent = orders ? 'Novo pedido' : 'Novo cliente';
-  $('alert-filter-label').hidden = !orders;
+  $('alert-filter-label').hidden = !orders || restricted();
+  $('task-folders').hidden = !orders;
+  if (orders) {
+    const keys = state.role === 'administracao' ? Object.keys(folders) : ['geral','minhas','compartilhadas'];
+    $('task-folders').innerHTML = keys.map(key =>
+      `<button type="button" class="secondary" data-folder="${key}" aria-pressed="${state.folder === key}">${folders[key]}</button>`
+    ).join('');
+    $('task-folders').querySelectorAll('[data-folder]').forEach(button => {
+      button.onclick = () => {
+        state.folder = button.dataset.folder;
+        render();
+        $('task-folders').querySelector('[aria-pressed="true"]')?.focus();
+      };
+    });
+  }
 
   const term = norm($('search').value.trim());
   const matches = (...fields) => fields.some(field => norm(field).includes(term));
@@ -163,24 +187,28 @@ function render() {
     return;
   }
 
-  const active = state.pedidos.filter(p => openStage(p.etapa));
-  const alertById = new Map(state.pedidos.map(p => [p.id, orderAlerts(p, state.alertCfg)]));
-  const urgent = state.pedidos.filter(p => p.etapa !== 'cancelado'
+  const visible = state.pedidos.filter(p => inFolder(p, state.folder, state.role, ownersOf(p)));
+  const active = visible.filter(p => openStage(p.etapa));
+  const alertById = new Map(visible.map(p => [p.id, restricted() ? [] : orderAlerts(p, state.alertCfg)]));
+  const urgent = visible.filter(p => p.etapa !== 'cancelado'
     && alertById.get(p.id).some(a => a.priority === 'urgent')).length;
   const stat = (value, label) => `<div class="stat"><strong>${value}</strong><span>${label}</span></div>`;
-  $('metrics').innerHTML = [
-    stat(active.length, 'Em andamento'),
+  $('metrics').innerHTML = state.role === 'conteudo' ? stat(visible.length,'Para postagem') : [
+    stat(restricted() ? visible.length : active.length, restricted() ? 'Tarefas na fila' : 'Em andamento'),
     stat(active.filter(p => p.etapa === 'aprovado').length, 'Aprovados'),
     stat(active.filter(p => p.etapa === 'producao').length, 'Em produção'),
-    stat(urgent, 'Com alerta urgente'),
+    restricted() ? '' : stat(urgent, 'Com alerta urgente'),
   ].join('');
 
-  const alertOnly = $('alert-filter').checked;
-  const filtered = state.pedidos.filter(p => matches(p.numero, p.titulo, clientOf(p)?.nome)
+  const alertOnly = !restricted() && $('alert-filter').checked;
+  const filtered = visible.filter(p => matches(p.numero, p.titulo, clientOf(p)?.nome)
     && (!alertOnly || (p.etapa !== 'cancelado' && alertById.get(p.id).length)));
+  const columns = restricted() ? Object.entries(stages).filter(([key]) => (
+    state.role === 'producao' ? ['orcamento','aprovado','producao','aguardando_entrega','finalizado'] : ['finalizado']
+  ).includes(key)) : Object.entries(stages);
   const scrollLeft = $('board').querySelector('.kanban')?.scrollLeft ?? 0;
   $('board').innerHTML = `<div class="kanban" aria-label="Etapas do pedido" tabindex="0">
-    ${Object.entries(stages).map(([key, label]) => {
+    ${columns.map(([key, label]) => {
       const list = filtered.filter(p => p.etapa === key);
       return `<section class="column" data-stage="${key}" aria-label="${label}">
         <h2>${label} <span class="count">${list.length}</span></h2>
@@ -231,7 +259,7 @@ function render() {
 }
 function viewContext() {
   return {
-    api:state.api, demo:state.demo, settings:state.alertCfg, orders:state.pedidos, clients:state.clientes,
+    api:state.api, role:state.role, owners:ownersOf, demo:state.demo, settings:state.alertCfg, orders:state.pedidos, clients:state.clientes,
     client:clientOf, can, matches:(order,query)=>[order.numero,order.titulo,clientOf(order)?.nome].some(value=>norm(value).includes(query)),
     month:state.month, setMonth:value=>{state.month=value;}, toolTab:state.toolTab,
     selectTool:value=>{state.toolTab=value;render();}, stages,
@@ -241,11 +269,12 @@ function viewContext() {
   };
 }
 function card(p, alerts) {
-  return `<button class="order-card" type="button" data-order="${esc(p.id)}" draggable="${openStage(p.etapa) && (can('atendimento') || can('producao'))}">
-    <span class="code">${esc(p.numero)}</span><strong>${esc(p.titulo)}</strong><p>${esc(clientOf(p)?.nome || 'Cliente')}</p>
+  return `<button class="order-card" type="button" data-order="${esc(p.id)}" draggable="${openStage(p.etapa) && can('atendimento')}">
+    <span class="code">${esc(p.numero)}</span><strong>${esc(p.titulo)}</strong>${clientOf(p) ? `<p>${esc(clientOf(p).nome)}</p>` : ''}
     <div class="card-flags">
-      ${p.total_centavos !== null ? `<span class="flag">${brl(p.total_centavos)}</span>` : ''}
+      ${p.total_centavos != null ? `<span class="flag">${brl(p.total_centavos)}</span>` : ''}
       ${p.prazo_entrega ? `<span class="flag">${on(p.prazo_entrega)}</span>` : ''}
+      ${ownersOf(p).map(owner => `<span class="flag">${folders[owner]}</span>`).join('')}
       ${alerts.map(alert => `<span class="flag ${alert.priority === 'urgent' ? 'warn' : ''}">${esc(alert.label)}</span>`).join('')}
     </div>
   </button>`;
@@ -343,10 +372,11 @@ function workflow(detail) {
             ${clientText('minutos', 'Tempo em minutos', p.tempo_fatiador_minutos, 'required type="number" min="1" max="5256000" step="1"')}
             <div class="actions"><button class="primary">Salvar dados</button></div>
           </form></details>` : ''}
-        <p class="muted">Cadastre o orçamento abaixo para publicar o link do cliente.</p>`);
+        ${can('atendimento') ? '<p class="muted">Cadastre o orçamento abaixo para publicar o link do cliente.</p>' : ''}`);
     case 'aguardando_aprovacao':
       return section('Aprovação', '<p>Aguardando resposta do cliente.</p>');
     case 'aprovado':
+      if (restricted()) return section('Produção', '<p>Aguardando liberação do atendimento.</p>');
       return section('Checklist para produção', `<ul class="step-list">
         ${checkline('Cliente aprovou o orçamento', Boolean(p.aprovado_em))}
         ${p.sinal_centavos > 0 ? checkline('Sinal confirmado · ' + brl(p.sinal_centavos), Boolean(paid(detail, 'sinal'))) :
@@ -360,6 +390,8 @@ function workflow(detail) {
           ${nextButton('advance', 'Marcar peça pronta')}
         </div>` : ''}`);
     case 'aguardando_entrega':
+      if (restricted()) return section('Checklist da produção', `<ul class="step-list">
+        ${checkline('Foto final anexada', has(detail, 'foto_final'))}</ul>`);
       return section('Checklist para finalizar', `<ul class="step-list">
         ${checkline('Entrega ou retirada confirmada', Boolean(p.entregue_em))}
         ${checkline('Pagamento final registrado', Boolean(paid(detail, 'final')))}
@@ -371,6 +403,7 @@ function workflow(detail) {
           ${whatsapp('pronto')}
         </div>` : ''}`);
     case 'finalizado':
+      if (state.role === 'producao') return section('Produção', '<p>Anexe a foto final do pedido.</p>');
       return section('Postagem no Instagram', p.postado_em
         ? `<p>Registrada em ${at(p.postado_em)}.</p>`
         : `<p>Postagem pendente.</p>${can('conteudo') && has(detail, 'foto_final')
@@ -398,7 +431,7 @@ function attachments(detail) {
   const allowed = allowedFiles(p.etapa);
   const items = detail.arquivos.map(f => `<li><button type="button" class="secondary" data-download="${esc(f.id)}">Baixar</button> ${esc(f.nome)} <span class="flag">${esc(types[f.tipo] || f.tipo)}</span></li>`).join('');
   return section('Arquivos do pedido', `
-    ${p.pasta_drive_id ? `<p><a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/drive/folders/${encodeURIComponent(p.pasta_drive_id)}">Abrir pasta no Drive</a></p>` :
+    ${restricted() ? '' : p.pasta_drive_id ? `<p><a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/drive/folders/${encodeURIComponent(p.pasta_drive_id)}">Abrir pasta no Drive</a></p>` :
       p.pasta_simulada ? '<p class="muted">Pasta simulada nesta demonstração.</p>' :
         `<p class="muted">Pasta do Drive pendente.</p>${can('atendimento') ? '<button type="button" class="secondary" id="link-folder">Vincular pasta</button>' : ''}`}
     ${items ? `<ul class="file-list">${items}</ul>` : '<p class="muted">Nenhum arquivo anexado.</p>'}
@@ -429,10 +462,10 @@ function orderSummary(p) {
   const reference = validLink(p.referencia_url);
   return section('Detalhes do pedido', `<div class="split">
     <p><span class="code">${esc(p.numero)}</span> <span class="flag">${stages[p.etapa]}</span></p>
-    ${p.total_centavos !== null ? `<p><strong>${brl(p.total_centavos)}</strong></p>` : ''}
+    ${p.total_centavos != null ? `<p><strong>${brl(p.total_centavos)}</strong></p>` : ''}
   </div>
-  <p><strong>${esc(c?.nome || 'Cliente')}</strong> · ${esc(c?.telefone || '—')}</p>
-  <p class="preline">${esc(p.descricao)}</p>
+  ${c ? `<p><strong>${esc(c.nome)}</strong> · ${esc(c.telefone)}</p>` : ''}
+  ${p.descricao ? `<p class="preline">${esc(p.descricao)}</p>` : ''}
   ${p.tamanho || p.cor ? `<p class="muted">Tamanho: ${esc(p.tamanho || '—')} · Cor: ${esc(p.cor || '—')}</p>` : ''}
   ${p.prazo_entrega ? `<p>Prazo de entrega: <strong>${on(p.prazo_entrega)}</strong></p>` : ''}
   ${reference ? `<p><a href="${esc(reference)}" target="_blank" rel="noopener noreferrer">Abrir link de referência</a></p>` : ''}
@@ -526,7 +559,7 @@ function bindDetail(detail) {
 }
 async function openOrder(id) {
   state.detailId = id;
-  const detail = await state.api.detail(id);
+  const detail = await state.api.detail(id,state.role);
   if (state.detailId !== id || !state.api) return;
   const p = detail.pedido;
   const cancel = can('atendimento') && openStage(p.etapa) ? `
@@ -536,10 +569,17 @@ async function openOrder(id) {
         <div class="actions"><button class="secondary danger">Confirmar cancelamento</button></div>
       </form>
     </details>` : '';
-  const alerts = orderAlerts(p, state.alertCfg);
+  const alerts = restricted() ? [] : orderAlerts(p, state.alertCfg);
   const notice = alerts.length ? `<div class="notice" aria-label="Alertas do pedido">
     ${alerts.map(a => `<span class="flag ${a.priority === 'urgent' ? 'warn' : ''}">${esc(a.label)}</span>`).join(' ')}
   </div>` : '';
+  if (restricted()) {
+    showDialog(p.titulo, orderSummary(p) + workflow(detail)
+      + (state.role === 'producao' ? costPanel(detail,true) : '') + attachments(detail));
+    bindDetail(detail);
+    if (state.role === 'producao') bindCosts($('dialog-body'),detail,viewContext());
+    return;
+  }
   showDialog(p.titulo, notice + orderSummary(p) + workflow(detail) + quoteVersions(detail, can('atendimento'), state.demo)
     + costPanel(detail,can('producao')) + attachments(detail) + paymentHistory(detail) + history(detail) + cancel);
   bindDetail(detail);
@@ -553,8 +593,7 @@ const move = (id, to, reason = null) => state.api.rpc('mover_pedido', { p_id: id
 const execution = (id, action) => state.api.rpc('registrar_execucao', { p_id: id, p_acao: action });
 
 function activate(api, role, demo, identity) {
-  const page = ['producao','conteudo'].includes(role) ? role : 'pedidos';
-  Object.assign(state, { api, role, demo, page, toolTab:'preco', month:'' });
+  Object.assign(state, { api, role, demo, page:'pedidos', folder:'geral', toolTab:'preco', month:'' });
   $('account').textContent = identity;
   $('logout').textContent = demo ? 'Sair da demonstração' : 'Sair';
   $('search').value = '';
@@ -571,10 +610,10 @@ function welcome(status) {
   $('context').hidden = true;
   $('panel').hidden = true;
   $('login-status').textContent = status ?? (configured ? '' : 'O login será liberado após a configuração do Supabase.');
-  $('login').hidden = !state.backend;
+  $('login-form').hidden = !state.backend;
 }
 function switchPage(page) {
-  if (state.pending) return;
+  if (state.pending || !canOpenPage(page)) return;
   state.page = page;
   $('search').value = '';
   showStatus('');
@@ -582,7 +621,32 @@ function switchPage(page) {
 }
 
 $('start-demo').onclick = () => activate(demonstracao(), 'administracao', true, 'Ambiente de demonstração').catch(error => showStatus(error.message, true));
-$('login').onclick = () => state.backend.login().catch(error => { $('login-status').textContent = error.message; });
+async function openSession(session) {
+  if (!session) { welcome(); return; }
+  const role = await state.backend.api.rpc('meu_papel');
+  if (!role) {
+    await state.backend.logout();
+    welcome('Esta conta ainda não tem acesso à Central da Plano Z.');
+    return;
+  }
+  await activate(state.backend.api, role, false, session.user.email);
+}
+$('login-form').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const credentials = new FormData(form);
+  $('login').disabled = true;
+  $('login-status').textContent = 'Entrando…';
+  try {
+    const session = await state.backend.login(credentials.get('email').trim().toLowerCase(), credentials.get('password'));
+    await openSession(session);
+  } catch (error) {
+    welcome(error.message === 'Invalid login credentials' ? 'E-mail ou senha incorretos.' : 'Não foi possível entrar. ' + error.message);
+  } finally {
+    form.elements.password.value = '';
+    $('login').disabled = false;
+  }
+};
 $('logout').onclick = async () => {
   try {
     if (!state.demo) await state.backend.logout();
@@ -617,15 +681,7 @@ if (configured) {
   (async () => {
     try {
       state.backend = await conectar(config);
-      const session = await state.backend.session();
-      if (!session) { welcome(); return; }
-      const role = await state.backend.api.rpc('meu_papel');
-      if (!role) {
-        await state.backend.logout();
-        welcome('Essa conta Google não está na lista da Plano Z.');
-        return;
-      }
-      await activate(state.backend.api, role, false, session.user.email);
+      await openSession(await state.backend.session());
     } catch (error) {
       welcome('Não foi possível abrir o painel. ' + error.message);
     } finally { $('start-demo').disabled = false; }

@@ -19,7 +19,7 @@
     </a>
     <div class="context" id="context" hidden>
       <nav aria-label="Painel">
-        <button type="button" id="orders-tab">Pedidos</button>
+        <button type="button" id="orders-tab">Pastas</button>
         <button type="button" id="clients-tab">Clientes</button>
         <button type="button" id="production-tab">Produção</button>
         <button type="button" id="content-tab">Conteúdo</button>
@@ -38,7 +38,11 @@
       <div class="welcome-body">
         <h1>Central de Pedidos</h1>
         <p>Organize as encomendas da Plano Z, da referência à entrega.</p>
-        <button id="login" class="primary" hidden>Entrar com Google</button>
+        <form class="form" id="login-form" hidden>
+          <label>E-mail<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+          <label>Senha<input name="password" type="password" autocomplete="current-password" required></label>
+          <div><button id="login" class="primary">Entrar</button></div>
+        </form>
         <button id="start-demo" class="secondary">Abrir demonstração</button>
         <p id="login-status" class="muted" role="status"></p>
       </div>
@@ -49,6 +53,7 @@
         <div><h1 id="page-title">Pedidos</h1><p id="page-help" class="muted"></p></div>
         <button id="create" class="primary" hidden></button>
       </div>
+      <nav id="task-folders" class="task-folders" aria-label="Pastas de tarefas" hidden></nav>
       <div id="metrics" class="metrics"></div>
       <div class="toolbar" id="toolbar">
         <label class="search"><span>Buscar</span><input type="search" id="search" autocomplete="off"></label>

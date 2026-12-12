@@ -17,8 +17,7 @@ A demonstração descarta alterações ao sair e usa apenas dados fictícios. Ab
 | Onde | O que você precisa fazer |
 | --- | --- |
 | GitHub | Criar um repositório público só para a Central, subir o conteúdo da pasta e ativar o Pages na branch `main`, pasta `/ (root)`. |
-| Supabase | Criar o projeto, aplicar o SQL, implantar as funções privadas e públicas e configurar o login Google. A URL do projeto e a chave **Publishable** vão em `config.js`. |
-| Google Cloud | Criar o cliente OAuth da Plano Z, adicionar a conta Google que fará o primeiro login e inserir o ID e o segredo do cliente OAuth no Supabase. |
+| Supabase | Criar o projeto, aplicar o SQL, implantar as funções privadas e públicas e criar as contas de login por e-mail e senha. A URL do projeto e a chave **Publishable** vão em `config.js`. |
 | Google Drive | Criar a pasta restrita e implantar o Apps Script da Central usando a conta Plano Z como proprietária. |
 | Google Sheets | As planilhas de backup são criadas automaticamente. Autorize o Apps Script de backup e instale o acionador semanal. |
 | ClickUp | Etapa opcional. Exporte o CSV e importe no painel quando decidir trazer o histórico. |
@@ -39,13 +38,23 @@ Se estiver usando macOS ou Linux, use `python3 -m http.server 8000`. Abra [http:
 
 1. Crie um repositório público separado na conta Plano Z, por exemplo `plano-z-central-de-pedidos`.
 2. Suba o conteúdo da pasta do projeto para a **raiz** do repositório, incluindo `.nojekyll`. Mantenha `index.html` na raiz. Em **Settings → Pages**, selecione **Deploy from a branch**, branch `main` e `/ (root)`. Guarde a URL exata publicada.
-3. Crie o projeto no [Supabase](https://supabase.com/dashboard). Use um projeto dedicado à Central. Em um projeto vazio, execute uma vez `instalacao/instalacao_nova.sql` no **SQL Editor**. Esse arquivo reúne as cinco migrações. Se você instalou uma versão anterior, execute apenas as migrações faltantes em `supabase/migrations/`, em ordem numérica (da Fase 3 para cá, são a 004 e a 005). Faça a migração antes de publicar o código novo. O SQL cadastra a conta Plano Z, configura as permissões e cria o bucket privado de mídia.
+3. Crie o projeto no [Supabase](https://supabase.com/dashboard). Use um projeto dedicado à Central. Em um projeto vazio, execute uma vez `instalacao/instalacao_nova.sql` no **SQL Editor**. Esse arquivo reúne as migrações 001 a 005. Em seguida, execute a migração 006 na pasta `supabase/migrations/`. Em instalações existentes, execute apenas as migrações faltantes, na ordem numérica. Faça a migração antes de publicar o código novo. O SQL cadastra a conta Plano Z, configura as permissões e cria o bucket privado de mídia.
 4. No arquivo `config.js`, preencha `supabaseUrl` com a URL do projeto e `publishableKey` com a chave **Publishable**, começando por `sb_publishable_`. Faça commit desse arquivo com esses dois valores públicos.
 5. Em **Authentication → URL Configuration**, registre a URL do GitHub Pages, incluindo o caminho e a barra final, em **Site URL** e em **Redirect URLs**.
-6. Abra o provedor **Google** no Supabase e copie a **Callback URL**. No projeto do Google Cloud, em **Google Auth Platform**, configure **Branding**, use audiência **External** e adicione `plano.z.imp@gmail.com` em **Test users** enquanto o app estiver em teste. Configure apenas os escopos de identidade `openid`, `userinfo.email` e `userinfo.profile`. Crie um cliente OAuth do tipo **Web application**, registre a origem do Pages sem o caminho e cole a Callback URL do Supabase nas URLs autorizadas de redirecionamento.
-7. No Supabase, habilite o provedor Google e cole **Client ID** e **Client Secret** nos campos do provedor. O Client Secret fica nessa configuração privada.
+6. Em **Authentication → Sign In / Providers**, mantenha o provedor **Email** habilitado e desative o cadastro público em **Allow new users to sign up**.
+7. Em **Authentication → Users → Add user → Create new user**, crie `plano.z.imp@gmail.com` com uma senha própria e marque **Auto Confirm User**. Copie o **User UID** da conta criada. No **SQL Editor**, execute o vínculo inicial abaixo, substituindo `COLE_O_USER_UID` pelo ID copiado.
 
-[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [Configurar OAuth Google no Supabase](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+```sql
+update public.equipe e
+set auth_user_id = u.id
+from auth.users u
+where e.email = 'plano.z.imp@gmail.com'
+  and lower(u.email) = e.email
+  and u.email_confirmed_at is not null
+  and u.id = 'COLE_O_USER_UID'::uuid;
+```
+
+[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [Login por senha no Supabase](https://supabase.com/docs/guides/auth/passwords)
 
 ## 3. Meu Drive e Apps Script
 
@@ -65,7 +74,7 @@ Cada pedido recebe uma subpasta pelo número do pedido. Se a integração falhar
    - `CENTRAL_SITE_ORIGIN` com a origem do endereço publicado, por exemplo `https://planozimp-3d.github.io`, sem o caminho, sem barra final.
    - `DRIVE_BRIDGE_URL` com a URL `/exec` do Apps Script.
    - `DRIVE_BRIDGE_SECRET` com o mesmo segredo salvo no Apps Script.
-2. Em **Edge Functions**, crie uma função pelo editor com o nome exato `drive`, substitua seu `index.ts` pelo conteúdo de `supabase/functions/drive/index.ts` e implante. Mantenha a verificação de JWT da função `drive` ativada. Se ela já existir, atualize o código para aceitar os PDFs. A função verifica a sessão Google e a lista permitida antes de acessar os arquivos.
+2. Em **Edge Functions**, crie uma função pelo editor com o nome exato `drive`, substitua seu `index.ts` pelo conteúdo de `supabase/functions/drive/index.ts` e implante. Mantenha a verificação de JWT da função `drive` ativada. Se ela já existir, atualize o código para aceitar os PDFs. A função verifica a sessão, o papel, a etapa do pedido e o tipo de arquivo antes de liberar o download.
 3. Crie a função `orcamento-midia` no mesmo editor, com `supabase/functions/orcamento-midia/index.ts`. Na configuração **dessa função**, desative **Verify JWT**. Ela atende à página sem login, consulta no banco o código do orçamento e assina somente os arquivos selecionados para aquele link. As URLs dos arquivos expiram em cinco minutos. O bucket `orcamento-midia` continua privado.
 4. Alternativa pelo terminal, com a CLI do Supabase instalada e na pasta do projeto:
 
@@ -82,7 +91,7 @@ Chaves privadas, segredo da ponte e credenciais Google pertencem aos painéis de
 
 ## 5. Verificar a instalação
 
-- Abra o Pages em uma janela anônima e entre com o Google da Plano Z. Uma conta fora da lista deve ficar sem acesso aos pedidos.
+- Abra o Pages em uma janela anônima e entre com o e-mail e a senha da Plano Z. Uma conta fora da lista deve ficar sem acesso aos pedidos.
 - Crie um cliente e um pedido **fictícios**. Confirme o número, o histórico e a nova pasta na raiz privada.
 - Tente mover o pedido a **Orçamento** sem referência. O painel deve bloquear. Adicione um link ou anexe uma imagem e tente novamente.
 - Em **Orçamento**, registre o valor e o tempo do fatiador. Teste também o upload e o download de um anexo fictício. O limite desta ponte é de 8 MB por arquivo.
@@ -93,7 +102,16 @@ Chaves privadas, segredo da ponte e credenciais Google pertencem aos painéis de
 
 ## Adicionar logins individuais depois
 
-Quando receber os endereços dos sócios, adicione cada conta aos usuários de teste do Google OAuth, se o app ainda estiver em teste. No painel da Central, abra **Configurações → Adicionar pessoa** e selecione o papel correspondente: Rodrigo em Atendimento, Ryan em Produção e Gustavo em Conteúdo. Use o e-mail Google exato. Reserve `administracao` para a conta responsável pela configuração. O histórico identifica a conta que fez cada ação.
+Crie uma conta confirmada por pessoa em **Authentication → Users**, com o e-mail de qualquer provedor. Depois, no painel da Central, use **Configurações → Adicionar pessoa** e informe o mesmo e-mail, o UID copiado do Supabase e o papel. Reserve **Administração** para quem gerencia os acessos. O histórico identifica a conta que fez cada ação.
+
+| Pasta ou papel | O que aparece |
+| --- | --- |
+| Visão geral | Todos os pedidos que a conta pode consultar. |
+| Minhas tarefas | Pedidos com uma ação atribuída à função. Para o perfil administrativo, essa pasta mostra as tarefas do Atendimento. |
+| Compartilhadas | Pedidos em etapas que exigem a participação de mais de uma função, dentro da visão da pessoa. |
+| Atendimento | Entrada, orçamento e aprovação, confirmação de sinal, entrega e quitação. |
+| Produção (Rian) | Orçamento técnico, aprovados, impressão e foto final pendente. A produção continua dependendo da liberação pelo atendimento. |
+| Conteúdo (Gustavo) | Pedidos finalizados com foto e postagem pendente. A tarefa sai da fila quando a postagem é registrada. |
 
 
 ## Arquivos do cliente
