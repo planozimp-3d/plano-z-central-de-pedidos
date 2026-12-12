@@ -1,4 +1,5 @@
 import { escape } from './quote.js';
+import { supportSound } from './support-sound.js';
 
 const labels={bug:'Problema',sugestao:'Sugestão'};
 const dateTime=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
@@ -16,7 +17,12 @@ export function openSupport(root,ctx) {
     <section class="quote-card"><h2>${ctx.admin ? 'Chamados da equipe' : 'Meus chamados'}</h2>
       ${ctx.notifications ? `<div class="actions"><button type="button" class="secondary" data-mark-alerts>Marcar avisos como lidos</button>
       <button type="button" class="secondary" data-native-alerts>Permitir avisos do navegador</button></div>
-      <p class="muted" data-support-permission hidden role="status"></p>` : ''}
+      <div class="actions" data-sound-settings>
+        <button class="secondary" type="button" data-toggle-sound></button>
+        <button class="secondary" type="button" data-test-sound>Testar som</button>
+      </div>
+      <p class="muted" data-support-permission hidden role="status"></p>
+      <p class="muted" data-sound-status role="status"></p>` : ''}
       <div data-support-list aria-live="polite"></div>
       <button type="button" class="secondary" data-support-more hidden>Mais chamados</button>
     </section>
@@ -71,6 +77,33 @@ export function openSupport(root,ctx) {
       ctx.poll();
     });
   };
+  const soundToggle=root.querySelector('[data-toggle-sound]');
+  if(soundToggle) {
+    const soundStatus=root.querySelector('[data-sound-status]');
+    const soundTest=root.querySelector('[data-test-sound]');
+    const updateSoundControls=()=>{
+      soundToggle.textContent=ctx.sound.enabled?'Desativar som dos avisos':'Ativar som dos avisos';
+      soundStatus.textContent=ctx.sound.supported
+        ? (ctx.sound.enabled?'Som ativado neste navegador.':'Som desativado neste navegador.')
+        : 'Este navegador não disponibiliza som para os avisos da Central.';
+      soundToggle.disabled=soundTest.disabled=!ctx.sound.supported;
+    };
+    soundToggle.onclick=async()=>{
+      soundToggle.disabled=soundTest.disabled=true;
+      const changed=await ctx.setSound(!ctx.sound.enabled);
+      updateSoundControls();
+      if(!changed)soundStatus.textContent='Não foi possível ativar o som. Confira se a aba está silenciada e tente novamente.';
+    };
+    soundTest.onclick=async()=>{
+      soundTest.disabled=true;
+      try {
+        const played=await ctx.sound.test();
+        soundStatus.textContent=played?'Som de teste reproduzido.':'Não foi possível reproduzir o som de teste.';
+      } finally { soundTest.disabled=false; }
+    };
+    soundToggle.addEventListener('support-sound-changed',updateSoundControls);
+    updateSoundControls();
+  }
   const read=root.querySelector('[data-mark-alerts]');
   if(read)read.onclick=()=>ctx.run(ctx.markRead,'Avisos marcados como lidos.',async()=>{});
   const native=root.querySelector('[data-native-alerts]');
@@ -92,6 +125,20 @@ export function openSupport(root,ctx) {
 export function supportAlerts({panel,badge,openPage,status}) {
   const originalTitle=document.title;
   const output=panel.querySelector('[data-alert-text]');
+  const sound=supportSound();
+  const popupSound=panel.querySelector('[data-alert-sound]');
+  async function setSound(value) {
+    const changed=await sound.setEnabled(value);
+    popupSound.hidden=!sound.supported || sound.enabled;
+    document.querySelector('[data-toggle-sound]')?.dispatchEvent(new Event('support-sound-changed'));
+    return changed;
+  }
+  popupSound.onclick=async()=>{
+    popupSound.disabled=true;
+    try {
+      if(!(await setSound(true)))status('Não foi possível ativar o som do aviso.',true);
+    } finally { popupSound.disabled=false; }
+  };
   let api=null, ids=[], heard=new Set(), timer, revision=0, busy=false;
   function display(total) {
     document.title=total ? `(${total}) ${originalTitle}` : originalTitle;
@@ -110,14 +157,16 @@ export function supportAlerts({panel,badge,openPage,status}) {
       const fresh=ids.some(id=>!heard.has(id));
       heard=new Set(ids);
       display(result.total);
-      if(!result.total)close();
+      if(!result.total){sound.clear();close();}
       if(fresh&&result.total) {
         const summary=result.total===1?'Um novo chamado de suporte.':`${result.total} chamados de suporte pendentes de leitura.`;
         output.textContent=summary;
         panel.hidden=false;
+        popupSound.hidden=!sound.supported || sound.enabled;
+        const played=sound.notify();
         if(document.hidden && globalThis.Notification?.permission==='granted') {
           try {
-            const notice=new Notification('Suporte · Plano Z',{body:summary,tag:'plano-z-suporte',icon:'./assets/plano-z.png'});
+            const notice=new Notification('Suporte · Plano Z',{body:summary,tag:'plano-z-suporte',silent:played,icon:'./assets/plano-z.png'});
             notice.onclick=()=>{window.focus();openPage();notice.close();};
           } catch { /* o pop-up na Central continua disponível */ }
         }
@@ -140,10 +189,10 @@ export function supportAlerts({panel,badge,openPage,status}) {
   };
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
   return {
-    poll,markRead,
+    poll,markRead,sound,setSound,
     configure(source) {
       if(timer)clearInterval(timer);
-      api=source;revision++;busy=false;ids=[];heard.clear();display(0);close();
+      api=source;revision++;busy=false;ids=[];heard.clear();display(0);sound.clear();close();
       if(api){timer=setInterval(poll,15000);poll();}
     },
   };

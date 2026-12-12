@@ -254,7 +254,7 @@ function render() {
   if (state.page === 'configuracoes') { openSettings($('board'),viewContext()); return; }
   if (state.page === 'suporte') {
     openSupport($('board'),{api:state.api,admin:state.role==='administracao',notifications:state.perfil?.notifica_suporte,
-      status:showStatus,run,poll:support.poll,markRead:support.markRead});
+      status:showStatus,run,poll:support.poll,markRead:support.markRead,sound:support.sound,setSound:support.setSound});
     return;
   }
   if (state.page === 'ferramentas') { openToolkit($('board'),viewContext()); return; }
