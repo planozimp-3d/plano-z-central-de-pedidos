@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Central de Pedidos | Plano Z</title>
+  <link rel="icon" href="./assets/plano-z.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Poppins:wght@400;500;600&family=Space+Mono&display=swap">
+  <link rel="stylesheet" href="./assets/app.css">
+  <link rel="stylesheet" href="./assets/quote.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./" aria-label="Plano Z — Início">
+      <span class="brand-icon"><img src="./assets/plano-z.png" alt=""></span>
+      <span><strong>PLANO Z</strong><small>IMPRESSÕES 3D</small></span>
+    </a>
+    <div class="context" id="context" hidden>
+      <nav aria-label="Painel">
+        <button type="button" id="orders-tab">Pedidos</button>
+        <button type="button" id="clients-tab">Clientes</button>
+        <button type="button" id="production-tab">Produção</button>
+        <button type="button" id="content-tab">Conteúdo</button>
+        <button type="button" id="dashboard-tab">Indicadores</button>
+        <button type="button" id="tools-tab">Ferramentas</button>
+        <button type="button" id="settings-tab">Configurações</button>
+      </nav>
+      <span id="account" class="account"></span>
+      <button class="quiet" type="button" id="logout">Sair</button>
+    </div>
+  </header>
+
+  <main id="workspace" tabindex="-1">
+    <section class="welcome" id="welcome">
+      <div class="welcome-art"><img src="./assets/plano-z.png" alt=""></div>
+      <div class="welcome-body">
+        <h1>Central de Pedidos</h1>
+        <p>Organize as encomendas da Plano Z, da referência à entrega.</p>
+        <button id="login" class="primary" hidden>Entrar com Google</button>
+        <button id="start-demo" class="secondary">Abrir demonstração</button>
+        <p id="login-status" class="muted" role="status"></p>
+      </div>
+    </section>
+    <section id="panel" hidden>
+      <div id="demo-banner" class="notice" hidden>Você está usando pedidos fictícios. As alterações da demonstração são descartadas ao sair.</div>
+      <div class="page-head">
+        <div><h1 id="page-title">Pedidos</h1><p id="page-help" class="muted"></p></div>
+        <button id="create" class="primary" hidden></button>
+      </div>
+      <div id="metrics" class="metrics"></div>
+      <div class="toolbar" id="toolbar">
+        <label class="search"><span>Buscar</span><input type="search" id="search" autocomplete="off"></label>
+        <button id="reload" class="secondary" type="button">Atualizar</button>
+        <label class="alert-filter" id="alert-filter-label" hidden>
+          <input id="alert-filter" type="checkbox"> Só pedidos com alertas
+        </label>
+      </div>
+      <p id="panel-status" role="status"></p>
+      <div id="board"></div>
+    </section>
+  </main>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <header class="dialog-head">
+      <h2 id="dialog-title"></h2>
+      <button type="button" class="secondary close" id="close" aria-label="Fechar">×</button>
+    </header>
+    <div class="dialog-body" id="dialog-body"></div>
+    <div class="dialog-status" id="dialog-status" role="status" hidden></div>
+  </dialog>
+</body>
+</html>

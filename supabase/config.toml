@@ -1,0 +1,10 @@
+project_id = "plano-z-central-de-pedidos"
+
+[functions.drive]
+verify_jwt = true
+
+[functions.orcamento-midia]
+verify_jwt = false
+
+[functions.backup-pedidos]
+verify_jwt = false

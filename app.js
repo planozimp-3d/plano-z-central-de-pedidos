@@ -1,0 +1,633 @@
+import { config } from './config.js';
+import { conectar } from './backend.js';
+import { demonstracao } from './demo.js';
+import { bindQuote, quoteVersions } from './quote-office.js';
+import { orderAlerts, orderMessage } from './alerts.js';
+import { openDashboard, openQueue, openSettings } from './views.js';
+import { bindCosts, costPanel, openToolkit } from './toolkit.js';
+
+const $ = id => document.getElementById(id);
+const stages = {
+  pendente: 'Pendente', orcamento: 'Orçamento', aguardando_aprovacao: 'Aguardando aprovação',
+  aprovado: 'Aprovado', producao: 'Produção', aguardando_entrega: 'Aguardando entrega / pagamento',
+  finalizado: 'Finalizado', cancelado: 'Cancelado',
+};
+const types = {
+  referencia: 'Imagem de referência', foto_fatiador: 'Foto do fatiador', modelo_3d: 'Modelo 3D',
+  foto_final: 'Foto final', comprovante_sinal: 'Comprovante do sinal',
+  comprovante_final: 'Comprovante final', pdf_orcamento: 'PDF do orçamento',
+};
+const dateTime = new Intl.DateTimeFormat('pt-BR', {
+  dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo',
+});
+const dateOnly = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'UTC' });
+const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const maxBytes = 8 * 1024 * 1024;
+const state = {
+  backend: null, api: null, role: null, demo: false, page: 'pedidos',
+  pedidos: [], clientes: [], detailId: null, loading: false, pending: false, dragged: null,
+  toolTab: 'preco', month: '',
+};
+const navigation = {
+  pedidos: ['orders-tab','Pedidos','Acompanhe cada encomenda e as pendências da etapa.'],
+  clientes: ['clients-tab','Clientes','Cadastro de contatos da Plano Z.','atendimento'],
+  producao: ['production-tab','Produção','Fila de pedidos liberados e fotos finais pendentes.','producao'],
+  conteudo: ['content-tab','Conteúdo','Pedidos finalizados com foto aguardando postagem.','conteudo'],
+  dashboard: ['dashboard-tab','Indicadores','Recebimentos, valores a receber, aprovações e prazos.','atendimento'],
+  ferramentas: ['tools-tab','Ferramentas','Preço, modelos, orçamentos e entrada de pedidos.'],
+  configuracoes: ['settings-tab','Configurações','Regras da operação e acessos da equipe.','administracao'],
+};
+const configured = Boolean(config.supabaseUrl && config.publishableKey);
+const dialog = $('dialog');
+let disposeQuote;
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+const brl = value => currency.format(Number(value) / 100);
+const at = value => value ? dateTime.format(new Date(value)) : '—';
+const on = value => value ? dateOnly.format(new Date(value + 'T00:00:00Z')) : '—';
+const can = role => state.role === 'administracao' || state.role === role;
+const clientOf = order => state.clientes.find(c => c.id === order.cliente_id);
+const openStage = stage => !['finalizado', 'cancelado'].includes(stage);
+const norm = value => String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+const paid = (detail, kind) => detail.pagamentos.find(p => p.tipo === kind);
+const has = (detail, kind) => detail.arquivos.some(f => f.tipo === kind);
+
+function clientText(name, label, value, opts = '') {
+  return `<label>${label}<input name="${name}" value="${esc(value)}" ${opts}></label>`;
+}
+function clientArea(name, label, value, opts = '') {
+  return `<label>${label}<textarea name="${name}" ${opts}>${esc(value)}</textarea></label>`;
+}
+function validLink(value) {
+  try {
+    const parsed = new URL(value);
+    return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password ? parsed.href : '';
+  } catch { return ''; }
+}
+function showStatus(message, error = false) {
+  const line = dialog.open ? $('dialog-status') : $('panel-status');
+  line.textContent = message;
+  line.hidden = !message;
+  line.classList.toggle('error', error);
+}
+function showDialog(title, markup) {
+  disposeQuote?.();
+  disposeQuote = null;
+  $('dialog-title').textContent = title;
+  $('dialog-body').innerHTML = markup;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  showStatus('');
+}
+function addForm(id, save, success, after) {
+  $(id).addEventListener('submit', event => {
+    event.preventDefault();
+    run(() => save(Object.fromEntries(new FormData(event.currentTarget))), success, after);
+  });
+}
+
+async function run(task, success = '', after = null) {
+  if (state.pending) return;
+  state.pending = true;
+  const controls = [...document.querySelectorAll('.dialog-body button, #create, #logout, #reload')].filter(el => !el.disabled);
+  controls.forEach(el => { el.disabled = true; });
+  showStatus('Processando…');
+  try {
+    await task();
+    if (after) await after();
+    else {
+      await refresh();
+      if (state.detailId && dialog.open) await openOrder(state.detailId);
+    }
+    if (success) showStatus(success);
+    else {
+      const current = dialog.open ? $('dialog-status') : $('panel-status');
+      if (current.textContent === 'Processando…') showStatus('');
+    }
+  } catch (error) {
+    showStatus(error.message, true);
+  } finally {
+    controls.forEach(el => { el.disabled = false; });
+    state.pending = false;
+  }
+}
+
+async function refresh() {
+  if (state.loading || !state.api) return;
+  state.loading = true;
+  const api = state.api;
+  try {
+    const data = await api.list();
+    if (api !== state.api) return;
+    Object.assign(state, data);
+    render();
+  } finally { state.loading = false; }
+}
+
+function render() {
+  const orders = state.page === 'pedidos';
+  const clientsPage = state.page === 'clientes';
+  const queue = ['producao','conteudo'].includes(state.page);
+  const [,title,description] = navigation[state.page];
+  $('page-title').textContent = title;
+  $('page-help').textContent = description;
+  Object.entries(navigation).forEach(([page,[id,,,permission]])=>{
+    $(id).hidden = Boolean(permission && !can(permission));
+    $(id).setAttribute('aria-current',page === state.page ? 'page' : 'false');
+  });
+  $('toolbar').hidden = !(orders || clientsPage || queue);
+  $('search').placeholder = clientsPage ? 'Nome ou telefone' : 'Pedido, produto ou cliente';
+  $('create').hidden = !can('atendimento') || !(orders || clientsPage);
+  $('create').textContent = orders ? 'Novo pedido' : 'Novo cliente';
+  $('alert-filter-label').hidden = !orders;
+
+  const term = norm($('search').value.trim());
+  const matches = (...fields) => fields.some(field => norm(field).includes(term));
+  if (!orders) $('metrics').innerHTML = '';
+  if (queue) {
+    openQueue($('board'), state.page, state.pedidos, term, viewContext());
+    return;
+  }
+  if (state.page === 'dashboard') { openDashboard($('board'),viewContext()); return; }
+  if (state.page === 'configuracoes') { openSettings($('board'),viewContext()); return; }
+  if (state.page === 'ferramentas') { openToolkit($('board'),viewContext()); return; }
+  if (clientsPage) {
+    const matchesList = state.clientes.filter(c => matches(c.nome, c.telefone, c.instagram));
+    $('board').innerHTML = matchesList.length ? `<div class="client-list">${matchesList.map(c => `
+      <button type="button" class="client-card" data-client="${esc(c.id)}">
+        <h2>${esc(c.nome)}</h2><p class="muted">${esc(c.telefone)}</p>
+      </button>`).join('')}</div>` : '<p class="empty">Nenhum cliente encontrado.</p>';
+    $('board').querySelectorAll('[data-client]').forEach(el => el.onclick = () => clientForm(el.dataset.client));
+    return;
+  }
+
+  const active = state.pedidos.filter(p => openStage(p.etapa));
+  const alertById = new Map(state.pedidos.map(p => [p.id, orderAlerts(p, state.alertCfg)]));
+  const urgent = state.pedidos.filter(p => p.etapa !== 'cancelado'
+    && alertById.get(p.id).some(a => a.priority === 'urgent')).length;
+  const stat = (value, label) => `<div class="stat"><strong>${value}</strong><span>${label}</span></div>`;
+  $('metrics').innerHTML = [
+    stat(active.length, 'Em andamento'),
+    stat(active.filter(p => p.etapa === 'aprovado').length, 'Aprovados'),
+    stat(active.filter(p => p.etapa === 'producao').length, 'Em produção'),
+    stat(urgent, 'Com alerta urgente'),
+  ].join('');
+
+  const alertOnly = $('alert-filter').checked;
+  const filtered = state.pedidos.filter(p => matches(p.numero, p.titulo, clientOf(p)?.nome)
+    && (!alertOnly || (p.etapa !== 'cancelado' && alertById.get(p.id).length)));
+  const scrollLeft = $('board').querySelector('.kanban')?.scrollLeft ?? 0;
+  $('board').innerHTML = `<div class="kanban" aria-label="Etapas do pedido" tabindex="0">
+    ${Object.entries(stages).map(([key, label]) => {
+      const list = filtered.filter(p => p.etapa === key);
+      return `<section class="column" data-stage="${key}" aria-label="${label}">
+        <h2>${label} <span class="count">${list.length}</span></h2>
+        ${list.length ? list.map(p => card(p, alertById.get(p.id))).join('') : '<p class="empty">Sem pedidos</p>'}
+      </section>`;
+    }).join('')}</div>`;
+  $('board').querySelector('.kanban').scrollLeft = scrollLeft;
+  $('board').querySelectorAll('[data-order]').forEach(el => {
+    el.onclick = () => openOrder(el.dataset.order).catch(error => showStatus(error.message, true));
+    el.ondragstart = event => {
+      state.dragged = el.dataset.order;
+      event.dataTransfer.setData('text/plain', state.dragged);
+      event.dataTransfer.effectAllowed = 'move';
+    };
+    el.ondragend = () => {
+      state.dragged = null;
+      $('board').querySelectorAll('.drop-active').forEach(c => c.classList.remove('drop-active'));
+    };
+  });
+  $('board').querySelectorAll('[data-stage]').forEach(col => {
+    col.ondragover = event => {
+      if (!state.dragged || state.pending) return;
+      event.preventDefault();
+      col.classList.add('drop-active');
+    };
+    col.ondragleave = event => {
+      if (!col.contains(event.relatedTarget)) col.classList.remove('drop-active');
+    };
+    col.ondrop = event => {
+      event.preventDefault();
+      col.classList.remove('drop-active');
+      const id = state.dragged;
+      state.dragged = null;
+      if (!id || state.pending) return;
+      if (col.dataset.stage === 'cancelado') {
+        openOrder(id).then(() => {
+          const cancel = $('cancel-order')?.closest('details');
+          if (cancel) {
+            cancel.open = true;
+            cancel.querySelector('textarea').focus();
+          }
+        }).catch(error => showStatus(error.message, true));
+      } else {
+        run(() => move(id, col.dataset.stage), 'Etapa atualizada.');
+      }
+    };
+  });
+}
+function viewContext() {
+  return {
+    api:state.api, demo:state.demo, settings:state.alertCfg, orders:state.pedidos, clients:state.clientes,
+    client:clientOf, can, matches:(order,query)=>[order.numero,order.titulo,clientOf(order)?.nome].some(value=>norm(value).includes(query)),
+    month:state.month, setMonth:value=>{state.month=value;}, toolTab:state.toolTab,
+    selectTool:value=>{state.toolTab=value;render();}, stages,
+    open:id=>openOrder(id).catch(error=>showStatus(error.message,true)),
+    dialog:showDialog, body:$('dialog-body'), close:()=>dialog.close(),
+    safeLink:validLink, status:showStatus, download, newOrder, refresh, run,
+  };
+}
+function card(p, alerts) {
+  return `<button class="order-card" type="button" data-order="${esc(p.id)}" draggable="${openStage(p.etapa) && (can('atendimento') || can('producao'))}">
+    <span class="code">${esc(p.numero)}</span><strong>${esc(p.titulo)}</strong><p>${esc(clientOf(p)?.nome || 'Cliente')}</p>
+    <div class="card-flags">
+      ${p.total_centavos !== null ? `<span class="flag">${brl(p.total_centavos)}</span>` : ''}
+      ${p.prazo_entrega ? `<span class="flag">${on(p.prazo_entrega)}</span>` : ''}
+      ${alerts.map(alert => `<span class="flag ${alert.priority === 'urgent' ? 'warn' : ''}">${esc(alert.label)}</span>`).join('')}
+    </div>
+  </button>`;
+}
+
+function clientForm(id) {
+  const c = state.clientes.find(item => item.id === id) ?? {};
+  if (!can('atendimento')) {
+    showDialog(c.nome, `<p>${esc(c.telefone)}</p><p>${esc(c.instagram)}</p><p class="preline">${esc(c.observacoes)}</p>`);
+    return;
+  }
+  state.detailId = null;
+  showDialog(id ? 'Editar cliente' : 'Novo cliente', `<form class="form" id="client-form">
+    ${clientText('p_nome', 'Nome', c.nome, 'required maxlength="100"')}
+    ${clientText('p_telefone', 'Telefone', c.telefone, 'required maxlength="30" type="tel"')}
+    ${clientText('p_instagram', 'Instagram', c.instagram, 'maxlength="100"')}
+    ${clientArea('p_observacoes', 'Observações', c.observacoes, 'maxlength="1500"')}
+    <div class="actions"><button class="primary">Salvar cliente</button></div>
+  </form>`);
+  addForm('client-form', values => state.api.rpc('salvar_cliente', { p_id: id || null, ...values }),
+    'Cliente salvo.', async () => { dialog.close(); await refresh(); });
+}
+function orderInputs(order = {}) {
+  return `${clientText('p_titulo', 'Produto ou serviço', order.titulo, 'required maxlength="180"')}
+    ${clientArea('p_descricao', 'Descrição do pedido', order.descricao, 'required maxlength="1500"')}
+    <div class="split">${clientText('p_tamanho', 'Tamanho', order.tamanho, 'maxlength="100"')}
+    ${clientText('p_cor', 'Cor', order.cor, 'maxlength="100"')}</div>
+    ${clientText('p_referencia', 'Link da referência', order.referencia_url, 'type="url" maxlength="1500" placeholder="https://"')}`;
+}
+function newOrder(seed = {}) {
+  state.detailId = null;
+  if (!state.clientes.length) {
+    clientForm();
+    showStatus('Cadastre o cliente para abrir o primeiro pedido.');
+    return;
+  }
+  const options = state.clientes.map(c => `<option value="${esc(c.id)}">${esc(c.nome)} · ${esc(c.telefone)}</option>`).join('');
+  showDialog('Novo pedido', `<form class="form" id="order-form">
+    <label>Cliente<select name="p_cliente_id" aria-label="Cliente" required><option value="">Selecione</option>${options}</select></label>
+    ${orderInputs(seed)}
+    <div class="actions"><button class="primary">Criar pedido</button></div>
+  </form>`);
+  let id;
+  let driveError;
+  addForm('order-form', async values => {
+    id = await state.api.rpc('criar_pedido', values);
+    try { await state.api.file({ pedido_id: id, acao: 'pasta' }); }
+    catch (error) { driveError = error; }
+  }, '', async () => {
+    await refresh();
+    await openOrder(id);
+    if (driveError) throw new Error('Pedido salvo. A pasta do Drive ficou pendente. Use “Vincular pasta” no card.');
+  });
+}
+
+function section(title, content) { return `<section class="card-section"><h3>${title}</h3>${content}</section>`; }
+function nextButton(id, title) { return `<button type="button" class="primary" id="${id}">${title}</button>`; }
+function checkline(label, checked) {
+  return `<li><strong>${checked ? 'Concluído' : 'Pendente'}</strong> · ${label}</li>`;
+}
+function paymentForm(detail, kind) {
+  const p = detail.pedido;
+  const relevant = detail.arquivos.filter(f => f.tipo === 'comprovante_' + kind);
+  const options = relevant.map(f => `<option value="${esc(f.id)}">${esc(f.nome)}</option>`).join('');
+  const due = kind === 'sinal' ? p.sinal_centavos : p.total_centavos - p.sinal_centavos;
+  return `<details><summary>Registrar ${kind === 'sinal' ? 'sinal' : 'pagamento final'} · ${brl(due)}</summary>
+    <form class="form" id="payment-form">
+      ${due > 0 ? `<label>Comprovante anexado<select name="p_arquivo" aria-label="Comprovante anexado"><option value="">Selecione se houver arquivo</option>${options}</select></label>
+      ${clientArea('p_recibo', 'Recibo de pagamento em dinheiro', '', 'maxlength="1000" placeholder="Ex.: Recebido em dinheiro em DD/MM/AAAA."')}` : ''}
+      <div class="actions"><button class="primary">${due ? 'Confirmar recebimento' : 'Registrar quitação'}</button></div>
+    </form></details>`;
+}
+function workflow(detail) {
+  const p = detail.pedido;
+  const client = clientOf(p);
+  const whatsapp = kind => {
+    if (!can('atendimento')) return '';
+    const link = orderMessage(p, client, kind);
+    if (!link) return '';
+    const label = kind === 'sinal' ? 'Lembrar sinal pelo WhatsApp' : 'Avisar pedido pronto pelo WhatsApp';
+    return state.demo
+      ? `<button type="button" class="secondary" data-demo-message="${esc(new URL(link).searchParams.get('text'))}">${label}</button>`
+      : `<a class="secondary" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  };
+  switch (p.etapa) {
+    case 'pendente':
+      return section('Checklist do pedido', `<ul class="step-list">
+        ${checkline('Referência do cliente anexada ou link informado', Boolean(p.referencia_url) || has(detail, 'referencia'))}</ul>
+        ${can('atendimento') ? nextButton('advance', 'Enviar para orçamento') : ''}`);
+    case 'orcamento':
+      return section('Dados do fatiador', `<p>Valor estimado <strong>${p.valor_fatiador_centavos == null ? '—' : brl(p.valor_fatiador_centavos)}</strong> · Tempo <strong>${p.tempo_fatiador_minutos ?? '—'} min</strong></p>
+        ${can('producao') ? `<details><summary>Editar estimativa</summary>
+          <form class="form" id="slicer-form">
+            ${clientText('valor', 'Valor estimado (R$)', p.valor_fatiador_centavos == null ? '' : (p.valor_fatiador_centavos / 100).toFixed(2).replace('.', ','), 'required inputmode="decimal"')}
+            ${clientText('minutos', 'Tempo em minutos', p.tempo_fatiador_minutos, 'required type="number" min="1" max="5256000" step="1"')}
+            <div class="actions"><button class="primary">Salvar dados</button></div>
+          </form></details>` : ''}
+        <p class="muted">Cadastre o orçamento abaixo para publicar o link do cliente.</p>`);
+    case 'aguardando_aprovacao':
+      return section('Aprovação', '<p>Aguardando resposta do cliente.</p>');
+    case 'aprovado':
+      return section('Checklist para produção', `<ul class="step-list">
+        ${checkline('Cliente aprovou o orçamento', Boolean(p.aprovado_em))}
+        ${p.sinal_centavos > 0 ? checkline('Sinal confirmado · ' + brl(p.sinal_centavos), Boolean(paid(detail, 'sinal'))) :
+          '<li>Sinal dispensado</li>'}</ul>
+        ${can('atendimento') && p.sinal_centavos > 0 && !paid(detail, 'sinal') ? paymentForm(detail, 'sinal') : ''}
+        ${can('atendimento') ? `<div class="actions">${nextButton('advance', 'Liberar produção')}${whatsapp('sinal')}</div>` : ''}`);
+    case 'producao':
+      return section('Produção', `<p>${p.imprimindo_em ? 'Impressão iniciada em ' + at(p.imprimindo_em) : 'Na fila para impressão.'}</p>
+        ${can('producao') ? `<div class="actions">
+          ${!p.imprimindo_em ? nextButton('printing', 'Marcar imprimindo') : ''}
+          ${nextButton('advance', 'Marcar peça pronta')}
+        </div>` : ''}`);
+    case 'aguardando_entrega':
+      return section('Checklist para finalizar', `<ul class="step-list">
+        ${checkline('Entrega ou retirada confirmada', Boolean(p.entregue_em))}
+        ${checkline('Pagamento final registrado', Boolean(paid(detail, 'final')))}
+        ${checkline('Foto final anexada', has(detail, 'foto_final'))}</ul>
+        ${can('atendimento') && !paid(detail, 'final') ? paymentForm(detail, 'final') : ''}
+        ${can('atendimento') ? `<div class="actions">
+          ${!p.entregue_em ? nextButton('delivered', 'Confirmar entrega ou retirada') : ''}
+          ${nextButton('advance', 'Finalizar pedido')}
+          ${whatsapp('pronto')}
+        </div>` : ''}`);
+    case 'finalizado':
+      return section('Postagem no Instagram', p.postado_em
+        ? `<p>Registrada em ${at(p.postado_em)}.</p>`
+        : `<p>Postagem pendente.</p>${can('conteudo') && has(detail, 'foto_final')
+          ? `<div class="actions">${nextButton('mark-posted', 'Marcar como postado')}</div>` : ''}`);
+    default: return '';
+  }
+}
+
+function allowedFiles(stage) {
+  const list = [];
+  if (can('atendimento')) {
+    if (['pendente', 'orcamento'].includes(stage)) list.push('referencia');
+    if (stage === 'aprovado') list.push('comprovante_sinal');
+    if (stage === 'aguardando_entrega') list.push('comprovante_final');
+  }
+  if (can('producao')) {
+    if (stage === 'orcamento') list.push('foto_fatiador');
+    if (['orcamento','aprovado','producao','aguardando_entrega'].includes(stage)) list.push('modelo_3d');
+    if (['producao', 'aguardando_entrega', 'finalizado'].includes(stage)) list.push('foto_final');
+  }
+  return list;
+}
+function attachments(detail) {
+  const p = detail.pedido;
+  const allowed = allowedFiles(p.etapa);
+  const items = detail.arquivos.map(f => `<li><button type="button" class="secondary" data-download="${esc(f.id)}">Baixar</button> ${esc(f.nome)} <span class="flag">${esc(types[f.tipo] || f.tipo)}</span></li>`).join('');
+  return section('Arquivos do pedido', `
+    ${p.pasta_drive_id ? `<p><a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/drive/folders/${encodeURIComponent(p.pasta_drive_id)}">Abrir pasta no Drive</a></p>` :
+      p.pasta_simulada ? '<p class="muted">Pasta simulada nesta demonstração.</p>' :
+        `<p class="muted">Pasta do Drive pendente.</p>${can('atendimento') ? '<button type="button" class="secondary" id="link-folder">Vincular pasta</button>' : ''}`}
+    ${items ? `<ul class="file-list">${items}</ul>` : '<p class="muted">Nenhum arquivo anexado.</p>'}
+    ${allowed.length ? `<details><summary>Anexar arquivo</summary><form id="upload-form" class="form">
+      <label>Tipo<select name="tipo" aria-label="Tipo">${allowed.map(type => `<option value="${type}">${types[type]}</option>`).join('')}</select></label>
+      <label>Arquivo<input type="file" name="arquivo" required></label>
+      <p class="muted">Até 8 MB por arquivo. Formatos conforme o tipo de anexo.</p>
+      <div class="actions"><button class="primary">Anexar ao pedido</button></div>
+    </form></details>` : ''}`);
+}
+function paymentHistory(detail) {
+  if (!detail.pagamentos.length) return '';
+  return section('Pagamentos confirmados', detail.pagamentos.map(p => `
+    <p><strong>${p.tipo === 'sinal' ? 'Sinal' : 'Final'} · ${brl(p.valor_centavos)}</strong></p>
+    <p class="muted">${at(p.confirmado_em)} · ${esc(p.confirmado_por)}</p>
+    ${p.recibo ? `<p class="preline">Recibo: ${esc(p.recibo)}</p>` : ''}
+  `).join(''));
+}
+function history(detail) {
+  return section('Histórico', detail.historico.length ? `<ol class="history">${detail.historico.map(event => `
+      <li><strong>${esc(event.acao)}</strong>
+        ${event.de && event.de !== event.para ? `<span> · ${esc(stages[event.de])} → ${esc(stages[event.para])}</span>` : ''}
+        <small>${at(event.criado_em)} · ${esc(event.autor)}${event.nota ? ' · ' + esc(event.nota) : ''}</small>
+      </li>`).join('')}</ol>` : '<p class="muted">Sem alterações registradas.</p>');
+}
+function orderSummary(p) {
+  const c = clientOf(p);
+  const reference = validLink(p.referencia_url);
+  return section('Detalhes do pedido', `<div class="split">
+    <p><span class="code">${esc(p.numero)}</span> <span class="flag">${stages[p.etapa]}</span></p>
+    ${p.total_centavos !== null ? `<p><strong>${brl(p.total_centavos)}</strong></p>` : ''}
+  </div>
+  <p><strong>${esc(c?.nome || 'Cliente')}</strong> · ${esc(c?.telefone || '—')}</p>
+  <p class="preline">${esc(p.descricao)}</p>
+  ${p.tamanho || p.cor ? `<p class="muted">Tamanho: ${esc(p.tamanho || '—')} · Cor: ${esc(p.cor || '—')}</p>` : ''}
+  ${p.prazo_entrega ? `<p>Prazo de entrega: <strong>${on(p.prazo_entrega)}</strong></p>` : ''}
+  ${reference ? `<p><a href="${esc(reference)}" target="_blank" rel="noopener noreferrer">Abrir link de referência</a></p>` : ''}
+  ${can('atendimento') && ['pendente', 'orcamento'].includes(p.etapa) ? `
+    <details><summary>Editar pedido</summary><form class="form" id="edit-order">
+      ${orderInputs(p)}<div class="actions"><button class="primary">Salvar alterações</button></div>
+    </form></details>` : ''}`);
+}
+function acceptExtensions(type) {
+  if (type === 'modelo_3d') return '.stl,.3mf';
+  return '.png,.jpg,.jpeg,.webp' + (type.startsWith('comprovante_') ? ',.pdf' : '');
+}
+async function compressReference(file) {
+  const image = await createImageBitmap(file).catch(() => { throw new Error('A imagem de referência não pôde ser aberta.'); });
+  try {
+    const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
+    if (scale === 1 && file.size <= maxBytes) return file;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext('2d', { alpha: false });
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .90));
+    if (!blob) throw new Error('Não foi possível reduzir a imagem.');
+    return new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' });
+  } finally { image.close(); }
+}
+async function upload(data, orderId) {
+  const picked = data.arquivo;
+  if (!picked?.size) throw new Error('Escolha um arquivo.');
+  const extension = '.' + picked.name.split('.').at(-1).toLowerCase();
+  if (!acceptExtensions(data.tipo).split(',').includes(extension)) throw new Error('Formato incompatível com o tipo escolhido.');
+  const file = data.tipo === 'referencia' ? await compressReference(picked) : picked;
+  if (file.size > maxBytes) throw new Error('O arquivo excede 8 MB.');
+  const input = $('upload-form').elements.arquivo;
+  const key = [data.tipo, file.name, picked.size, picked.lastModified].join('|');
+  if (input.dataset.upload !== key) {
+    input.dataset.upload = key;
+    input.dataset.fileId = crypto.randomUUID();
+  }
+  await state.api.file({ pedido_id: orderId, acao: 'anexar', tipo: data.tipo, nome: file.name, arquivo_id: input.dataset.fileId }, file);
+}
+async function download(orderId, fileId) {
+  const file = await state.api.file({ pedido_id: orderId, acao: 'baixar', arquivo_id: fileId });
+  const blob = file.blob ?? new Blob([Uint8Array.from(atob(file.conteudo), char => char.charCodeAt(0))], { type: file.mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.nome;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+function bindDetail(detail) {
+  const p = detail.pedido;
+  const stage = p.etapa;
+  const attach = $('upload-form');
+  if (attach) {
+    const setAccept = () => { attach.elements.arquivo.accept = acceptExtensions(attach.elements.tipo.value); };
+    attach.elements.tipo.addEventListener('change', setAccept);
+    setAccept();
+    addForm('upload-form', values => upload(values, p.id), 'Arquivo anexado.');
+  }
+  if ($('edit-order')) addForm('edit-order', values => state.api.rpc('editar_pedido', { p_id: p.id, ...values }), 'Pedido atualizado.');
+  if ($('slicer-form')) addForm('slicer-form', values => {
+    const parts = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(values.valor.trim());
+    const unit = parts ? Number(parts[1]) * 100 + Number((parts[2] || '').padEnd(2, '0')) : NaN;
+    if (!Number.isSafeInteger(unit) || unit < 0) throw new Error('Informe um valor válido, por exemplo 25,50.');
+    return state.api.rpc('salvar_fatiador', { p_id: p.id, p_valor: unit, p_minutos: Number(values.minutos) });
+  }, 'Dados do fatiador salvos.');
+  if ($('payment-form')) addForm('payment-form', values => state.api.rpc('confirmar_pagamento', {
+    p_id: p.id, p_tipo: stage === 'aprovado' ? 'sinal' : 'final',
+    p_arquivo: values.p_arquivo || null, p_recibo: values.p_recibo || null,
+  }), 'Recebimento registrado.');
+  if ($('cancel-order')) addForm('cancel-order', values => move(p.id, 'cancelado', values.motivo), 'Pedido cancelado.');
+
+  const advanceTo = { pendente: 'orcamento', aprovado: 'producao', producao: 'aguardando_entrega', aguardando_entrega: 'finalizado' };
+  if ($('advance')) $('advance').onclick = () => run(() => move(p.id, advanceTo[stage]), 'Etapa atualizada.');
+  if ($('printing')) $('printing').onclick = () => run(() => execution(p.id, 'imprimindo'), 'Impressão iniciada.');
+  if ($('delivered')) $('delivered').onclick = () => run(() => execution(p.id, 'entregue'), 'Entrega registrada.');
+  if ($('mark-posted')) $('mark-posted').onclick = () =>
+    run(() => state.api.rpc('marcar_postagem', { p_id: p.id }), 'Postagem registrada.');
+  if ($('link-folder')) $('link-folder').onclick = () => run(() => state.api.file({ pedido_id: p.id, acao: 'pasta' }), 'Pasta vinculada.');
+  $('dialog-body').querySelectorAll('[data-download]').forEach(el => {
+    el.onclick = () => run(() => download(p.id, el.dataset.download), 'Download iniciado.', async () => {});
+  });
+  $('dialog-body').querySelectorAll('[data-demo-message]').forEach(button => {
+    button.onclick = () => showStatus('Mensagem de exemplo · ' + button.dataset.demoMessage);
+  });
+}
+async function openOrder(id) {
+  state.detailId = id;
+  const detail = await state.api.detail(id);
+  if (state.detailId !== id || !state.api) return;
+  const p = detail.pedido;
+  const cancel = can('atendimento') && openStage(p.etapa) ? `
+    <details class="card-section"><summary class="danger">Cancelar pedido</summary>
+      <form id="cancel-order" class="form">
+        ${clientArea('motivo', 'Motivo do cancelamento', '', 'required maxlength="500"')}
+        <div class="actions"><button class="secondary danger">Confirmar cancelamento</button></div>
+      </form>
+    </details>` : '';
+  const alerts = orderAlerts(p, state.alertCfg);
+  const notice = alerts.length ? `<div class="notice" aria-label="Alertas do pedido">
+    ${alerts.map(a => `<span class="flag ${a.priority === 'urgent' ? 'warn' : ''}">${esc(a.label)}</span>`).join(' ')}
+  </div>` : '';
+  showDialog(p.titulo, notice + orderSummary(p) + workflow(detail) + quoteVersions(detail, can('atendimento'), state.demo)
+    + costPanel(detail,can('producao')) + attachments(detail) + paymentHistory(detail) + history(detail) + cancel);
+  bindDetail(detail);
+  bindCosts($('dialog-body'),detail,viewContext());
+  bindQuote(detail, {
+    api: state.api, client: clientOf(p), body: $('dialog-body'), dialog: showDialog, status: showStatus,
+    run, refresh, open: openOrder, setCleanup: fn => { disposeQuote = fn; },
+  });
+}
+const move = (id, to, reason = null) => state.api.rpc('mover_pedido', { p_id: id, p_para: to, p_motivo: reason });
+const execution = (id, action) => state.api.rpc('registrar_execucao', { p_id: id, p_acao: action });
+
+function activate(api, role, demo, identity) {
+  const page = ['producao','conteudo'].includes(role) ? role : 'pedidos';
+  Object.assign(state, { api, role, demo, page, toolTab:'preco', month:'' });
+  $('account').textContent = identity;
+  $('logout').textContent = demo ? 'Sair da demonstração' : 'Sair';
+  $('search').value = '';
+  $('alert-filter').checked = false;
+  $('demo-banner').hidden = !demo;
+  $('welcome').hidden = true;
+  $('context').hidden = false;
+  $('panel').hidden = false;
+  return refresh();
+}
+function welcome(status) {
+  Object.assign(state, { api: null, role: null, demo: false, pedidos: [], clientes: [] });
+  $('welcome').hidden = false;
+  $('context').hidden = true;
+  $('panel').hidden = true;
+  $('login-status').textContent = status ?? (configured ? '' : 'O login será liberado após a configuração do Supabase.');
+  $('login').hidden = !state.backend;
+}
+function switchPage(page) {
+  if (state.pending) return;
+  state.page = page;
+  $('search').value = '';
+  showStatus('');
+  render();
+}
+
+$('start-demo').onclick = () => activate(demonstracao(), 'administracao', true, 'Ambiente de demonstração').catch(error => showStatus(error.message, true));
+$('login').onclick = () => state.backend.login().catch(error => { $('login-status').textContent = error.message; });
+$('logout').onclick = async () => {
+  try {
+    if (!state.demo) await state.backend.logout();
+    else state.api.dispose();
+    welcome();
+  } catch (error) { showStatus(error.message, true); }
+};
+Object.entries(navigation).forEach(([page,[id]])=>{ $(id).onclick=()=>switchPage(page); });
+$('create').onclick = () => state.page === 'pedidos' ? newOrder() : clientForm();
+$('reload').onclick = () => run(async () => {}, 'Dados atualizados.');
+$('search').oninput = render;
+$('alert-filter').onchange = render;
+$('close').onclick = () => { if (!state.pending) dialog.close(); };
+dialog.addEventListener('cancel', event => { if (state.pending) event.preventDefault(); });
+dialog.addEventListener('close', () => {
+  disposeQuote?.();
+  disposeQuote = null;
+  state.detailId = null;
+});
+
+setInterval(() => {
+  if (!document.hidden && !dialog.open && !state.pending && !state.dragged && state.api && !state.demo
+    && ['pedidos','producao','conteudo'].includes(state.page)) {
+    refresh().catch(() => {});
+  }
+}, 30000);
+
+welcome();
+if (configured) {
+  $('login-status').textContent = 'Verificando sessão…';
+  $('start-demo').disabled = true;
+  (async () => {
+    try {
+      state.backend = await conectar(config);
+      const session = await state.backend.session();
+      if (!session) { welcome(); return; }
+      const role = await state.backend.api.rpc('meu_papel');
+      if (!role) {
+        await state.backend.logout();
+        welcome('Essa conta Google não está na lista da Plano Z.');
+        return;
+      }
+      await activate(state.backend.api, role, false, session.user.email);
+    } catch (error) {
+      welcome('Não foi possível abrir o painel. ' + error.message);
+    } finally { $('start-demo').disabled = false; }
+  })();
+}
