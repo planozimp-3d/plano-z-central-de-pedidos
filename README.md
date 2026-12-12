@@ -109,7 +109,7 @@ Crie uma conta confirmada por pessoa em **Authentication → Users**, com o e-ma
 | Visão geral | Todos os pedidos que a conta pode consultar. |
 | Minhas tarefas | Pedidos com uma ação atribuída à função. Para o perfil administrativo, essa pasta mostra as tarefas do Atendimento. |
 | Compartilhadas | Pedidos em etapas que exigem a participação de mais de uma função, dentro da visão da pessoa. |
-| Atendimento | Entrada, orçamento e aprovação, confirmação de sinal, entrega e quitação. |
+| Atendimento (Rodrigo) | Entrada, orçamento e aprovação, confirmação de sinal, entrega e quitação. |
 | Produção (Ryan) | Orçamento técnico, aprovados, impressão e foto final pendente. A produção continua dependendo da liberação pelo atendimento. |
 | Conteúdo (Gustavo) | Pedidos finalizados com foto e postagem pendente. A tarefa sai da fila quando a postagem é registrada. |
 
