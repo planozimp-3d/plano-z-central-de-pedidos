@@ -108,6 +108,34 @@ export function openSettings(root,ctx) {
       ${num('entrega','Antecedência do alerta de entrega (dias)',cfg.alerta_entrega_dias,0,30)}
       <div><button class="primary">Salvar operação</button></div>
     </form></section>${teamPanel}</div>`;
+  if (!ctx.demo) {
+    const team = root.querySelector('[data-team]');
+    team.insertAdjacentHTML('beforebegin', `<div class="actions">
+      <button type="button" class="secondary" data-invite-role="producao">Convidar Ryan</button>
+      <button type="button" class="secondary" data-invite-role="conteudo">Convidar Gustavo</button>
+    </div>`);
+    root.querySelectorAll('[data-invite-role]').forEach(button => {
+      button.onclick = () => {
+        const role = button.dataset.inviteRole;
+        const person = role === 'producao' ? 'Ryan' : 'Gustavo';
+        ctx.run(async () => {
+          const code = await ctx.api.rpc('novo_convite_equipe',{p_papel:role});
+          const link = new URL('./',location.href);
+          link.hash = new URLSearchParams({convite:code}).toString();
+          ctx.dialog(`Convite para ${person}`, `<div class="form">
+            <p>Envie o link só para ${person}. Vale por 48 horas e pode ser usado uma vez. Gerar outro invalida o anterior.</p>
+            <label>Link do convite<input data-team-link readonly value="${escape(link.href)}"></label>
+            <div class="actions"><button class="primary" type="button" data-copy-team-link>Copiar link</button></div>
+          </div>`);
+          const field = ctx.body.querySelector('[data-team-link]');
+          ctx.body.querySelector('[data-copy-team-link]').onclick = async () => {
+            try { await navigator.clipboard.writeText(field.value); ctx.status('Link copiado.'); }
+            catch { field.focus(); field.select(); ctx.status('Link selecionado para copiar.'); }
+          };
+        },'',async () => {});
+      };
+    });
+  }
   root.querySelector('#save-operation').onsubmit = event => {
     event.preventDefault();
     const v = Object.fromEntries(new FormData(event.currentTarget));

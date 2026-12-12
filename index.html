@@ -43,6 +43,15 @@
           <label>Senha<input name="password" type="password" autocomplete="current-password" required></label>
           <div><button id="login" class="primary">Entrar</button></div>
         </form>
+        <button id="show-registration" class="secondary" type="button" hidden>Criar conta</button>
+        <form class="form" id="registration-form" hidden>
+          <label>Link ou código do convite<input name="convite" type="text" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+          <label>E-mail<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+          <label>Senha<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" aria-describedby="registration-password-help" required></label>
+          <small class="muted" id="registration-password-help">Use pelo menos 12 caracteres.</small>
+          <div><button id="register" class="primary">Criar minha conta</button>
+          <button id="show-login" class="secondary" type="button">Voltar ao login</button></div>
+        </form>
         <button id="start-demo" class="secondary">Abrir demonstração</button>
         <p id="login-status" class="muted" role="status"></p>
       </div>

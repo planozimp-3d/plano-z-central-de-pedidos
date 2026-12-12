@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.backup-pedidos]
 verify_jwt = false
+
+[functions.cadastro-equipe]
+verify_jwt = false

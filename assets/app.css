@@ -160,6 +160,6 @@ details > form { margin-top: .75rem; }
   .dashboard-bar { font-size: .76rem; gap: .4rem; }
 }
 
-#login-form { max-width: 25rem; margin-bottom: 1rem; }
+#login-form, #registration-form { max-width: 25rem; margin-bottom: 1rem; }
 .task-folders { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0 0 1rem; }
 .task-folders button[aria-pressed="true"] { color: white; background: #193b60; border-color: #193b60; }

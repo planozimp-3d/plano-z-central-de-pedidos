@@ -93,6 +93,15 @@ export async function conectar(config) {
     async login(email, password) {
       return check(await client.auth.signInWithPassword({ email, password })).session;
     },
+    async register(email, senha, convite) {
+      const response = await fetch(new URL('/functions/v1/cadastro-equipe', config.supabaseUrl), {
+        method: 'POST',
+        headers: { apikey: config.publishableKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, senha, convite }),
+      });
+      const data = await response.json();
+      if (!response.ok || data.criado !== true) throw new Error(data.erro || 'Não foi possível criar sua conta.');
+    },
     async logout() { check(await client.auth.signOut()); },
   };
 }

@@ -38,7 +38,7 @@ Se estiver usando macOS ou Linux, use `python3 -m http.server 8000`. Abra [http:
 
 1. Crie um repositório público separado na conta Plano Z, por exemplo `plano-z-central-de-pedidos`.
 2. Suba o conteúdo da pasta do projeto para a **raiz** do repositório, incluindo `.nojekyll`. Mantenha `index.html` na raiz. Em **Settings → Pages**, selecione **Deploy from a branch**, branch `main` e `/ (root)`. Guarde a URL exata publicada.
-3. Crie o projeto no [Supabase](https://supabase.com/dashboard). Use um projeto dedicado à Central. Em um projeto vazio, execute uma vez `instalacao/instalacao_nova.sql` no **SQL Editor**. Esse arquivo reúne as migrações 001 a 005. Em seguida, execute a migração 006 na pasta `supabase/migrations/`. Em instalações existentes, execute apenas as migrações faltantes, na ordem numérica. Faça a migração antes de publicar o código novo. O SQL cadastra a conta Plano Z, configura as permissões e cria o bucket privado de mídia.
+3. Crie o projeto no [Supabase](https://supabase.com/dashboard). Use um projeto dedicado à Central. Em um projeto vazio, execute uma vez `instalacao/instalacao_nova.sql` no **SQL Editor**. Esse arquivo reúne as migrações 001 a 005. Em seguida, execute as migrações 006 e 007 na pasta `supabase/migrations/`. Em instalações existentes, execute apenas as migrações faltantes, na ordem numérica. Faça a migração antes de publicar o código novo. O SQL cadastra a conta Plano Z, configura as permissões e cria o bucket privado de mídia.
 4. No arquivo `config.js`, preencha `supabaseUrl` com a URL do projeto e `publishableKey` com a chave **Publishable**, começando por `sb_publishable_`. Faça commit desse arquivo com esses dois valores públicos.
 5. Em **Authentication → URL Configuration**, registre a URL do GitHub Pages, incluindo o caminho e a barra final, em **Site URL** e em **Redirect URLs**.
 6. Em **Authentication → Sign In / Providers**, mantenha o provedor **Email** habilitado e desative o cadastro público em **Allow new users to sign up**.
@@ -76,13 +76,15 @@ Cada pedido recebe uma subpasta pelo número do pedido. Se a integração falhar
    - `DRIVE_BRIDGE_SECRET` com o mesmo segredo salvo no Apps Script.
 2. Em **Edge Functions**, crie uma função pelo editor com o nome exato `drive`, substitua seu `index.ts` pelo conteúdo de `supabase/functions/drive/index.ts` e implante. Mantenha a verificação de JWT da função `drive` ativada. Se ela já existir, atualize o código para aceitar os PDFs. A função verifica a sessão, o papel, a etapa do pedido e o tipo de arquivo antes de liberar o download.
 3. Crie a função `orcamento-midia` no mesmo editor, com `supabase/functions/orcamento-midia/index.ts`. Na configuração **dessa função**, desative **Verify JWT**. Ela atende à página sem login, consulta no banco o código do orçamento e assina somente os arquivos selecionados para aquele link. As URLs dos arquivos expiram em cinco minutos. O bucket `orcamento-midia` continua privado.
-4. Alternativa pelo terminal, com a CLI do Supabase instalada e na pasta do projeto:
+4. Crie também a função `cadastro-equipe` com `supabase/functions/cadastro-equipe/index.ts` e deixe **Verify JWT** desativado para receber o cadastro antes do login. A função valida o convite individual antes de criar a conta.
+5. Alternativa pelo terminal, com a CLI do Supabase instalada e na pasta do projeto:
 
 ```text
 supabase login
 supabase link --project-ref REFERENCIA_DO_PROJETO
 supabase functions deploy drive
 supabase functions deploy orcamento-midia --no-verify-jwt
+supabase functions deploy cadastro-equipe --no-verify-jwt
 ```
 
 Chaves privadas, segredo da ponte e credenciais Google pertencem aos painéis de configuração. A chave pública do Supabase é a única chave usada no site.
@@ -102,7 +104,9 @@ Chaves privadas, segredo da ponte e credenciais Google pertencem aos painéis de
 
 ## Adicionar logins individuais depois
 
-Crie uma conta confirmada por pessoa em **Authentication → Users**, com o e-mail de qualquer provedor. Depois, no painel da Central, use **Configurações → Adicionar pessoa** e informe o mesmo e-mail, o UID copiado do Supabase e o papel. Reserve **Administração** para quem gerencia os acessos. O histórico identifica a conta que fez cada ação.
+Em **Configurações → Equipe e acesso**, use **Convidar Ryan** ou **Convidar Gustavo**. Envie o link individual para a pessoa. O convite vale por 48 horas, só pode ser usado uma vez e já define a função. Pelo link ou pelo botão **Criar conta**, cada pessoa escolhe seu e-mail e uma senha de pelo menos 12 caracteres. Gerar outro convite para a mesma pessoa invalida o anterior.
+
+Para vincular manualmente uma conta confirmada que já existe no Supabase, use **Configurações → Adicionar pessoa** e informe o e-mail, o UID e o papel. Reserve **Administração** para quem gerencia os acessos. O histórico identifica a conta que fez cada ação.
 
 | Pasta ou papel | O que aparece |
 | --- | --- |

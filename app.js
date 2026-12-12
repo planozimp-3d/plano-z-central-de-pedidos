@@ -604,13 +604,42 @@ function activate(api, role, demo, identity) {
   $('panel').hidden = false;
   return refresh();
 }
+function authForm(register) {
+  $('login-form').hidden = !state.backend || register;
+  $('show-registration').hidden = !state.backend || register;
+  $('registration-form').hidden = !state.backend || !register;
+  $('start-demo').hidden = register;
+  $('login-status').textContent = '';
+}
+function inviteCode(value) {
+  const input = value.trim();
+  if (/^[0-9a-f]{64}$/.test(input)) return input;
+  try {
+    const url = new URL(input);
+    if (url.origin !== location.origin) return '';
+    const code = new URLSearchParams(url.hash.slice(1)).get('convite');
+    return /^[0-9a-f]{64}$/.test(code) ? code : '';
+  } catch { return ''; }
+}
+function showRegistration(code = '') {
+  authForm(true);
+  const form = $('registration-form');
+  form.elements.convite.value = code;
+  if (code) form.elements.email.focus();
+  else form.elements.convite.focus();
+}
+function consumeInvite() {
+  const code = inviteCode(location.href);
+  if (code) window.history.replaceState(null,'',location.pathname + location.search);
+  return code;
+}
 function welcome(status) {
   Object.assign(state, { api: null, role: null, demo: false, pedidos: [], clientes: [] });
   $('welcome').hidden = false;
   $('context').hidden = true;
   $('panel').hidden = true;
+  authForm(false);
   $('login-status').textContent = status ?? (configured ? '' : 'O login será liberado após a configuração do Supabase.');
-  $('login-form').hidden = !state.backend;
 }
 function switchPage(page) {
   if (state.pending || !canOpenPage(page)) return;
@@ -647,6 +676,47 @@ $('login-form').onsubmit = async event => {
     $('login').disabled = false;
   }
 };
+$('show-registration').onclick = () => showRegistration();
+window.addEventListener('hashchange', () => {
+  if (!state.backend || $('welcome').hidden || $('register').disabled) return;
+  const code = consumeInvite();
+  if (code) showRegistration(code);
+});
+$('show-login').onclick = () => {
+  $('registration-form').reset();
+  authForm(false);
+  $('login-form').elements.email.focus();
+};
+$('registration-form').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const fields = new FormData(form);
+  const code = inviteCode(fields.get('convite'));
+  const email = fields.get('email').trim().toLowerCase();
+  if (!code) {
+    $('login-status').textContent = 'Cole o link ou código do convite enviado pelo Rodrigo.';
+    return;
+  }
+  $('register').disabled = true;
+  $('show-login').disabled = true;
+  $('login-status').textContent = 'Criando conta…';
+  try {
+    await state.backend.register(email, fields.get('password'), code);
+    form.reset();
+    $('login-form').elements.email.value = email;
+    try {
+      await openSession(await state.backend.login(email, fields.get('password')));
+    } catch {
+      welcome('Conta criada. Entre com o e-mail e a senha que você escolheu.');
+    }
+  } catch (error) {
+    $('login-status').textContent = error.message;
+  } finally {
+    form.elements.password.value = '';
+    $('register').disabled = false;
+    $('show-login').disabled = false;
+  }
+};
 $('logout').onclick = async () => {
   try {
     if (!state.demo) await state.backend.logout();
@@ -676,12 +746,17 @@ setInterval(() => {
 
 welcome();
 if (configured) {
+  const code = consumeInvite();
   $('login-status').textContent = 'Verificando sessão…';
   $('start-demo').disabled = true;
   (async () => {
     try {
       state.backend = await conectar(config);
-      await openSession(await state.backend.session());
+      if (code) {
+        showRegistration(code);
+      } else {
+        await openSession(await state.backend.session());
+      }
     } catch (error) {
       welcome('Não foi possível abrir o painel. ' + error.message);
     } finally { $('start-demo').disabled = false; }
