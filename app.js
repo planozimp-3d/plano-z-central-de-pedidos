@@ -8,6 +8,8 @@ import { openDashboard, openQueue, openSettings } from './views.js';
 import { cents } from './quote.js';
 import { dueForContact, publicationForm, retomarLabel, returnForm, whatsappApprovalForm } from './service-panels.js';
 import { forgetUpload, pendingUploads, rememberUpload } from './drive-retry.js';
+import { openSupport, supportAlerts } from './support.js';
+import { busyStart, confirmHold, inputFeedback, mountBoardGestures, mountTheme, particles, showSkeleton } from './interactions.js';
 import { bindCosts, costPanel, openToolkit } from './toolkit.js';
 
 const $ = id => document.getElementById(id);
@@ -31,6 +33,7 @@ const state = {
   backend: null, api: null, role: null, demo: false, page: 'pedidos',
   pedidos: [], clientes: [], equipe: [], detailId: null, loading: false, pending: false, dragged: null,
   toolTab: 'preco', month: '', folder: 'geral', uploadUser: null,
+  perfil: null, selectionMode: false, selected: new Set(),
 };
 const navigation = {
   pedidos: ['orders-tab','Pastas de pedidos','Acompanhe os pedidos por etapa e por responsável.'],
@@ -39,10 +42,21 @@ const navigation = {
   conteudo: ['content-tab','Conteúdo','Pedidos finalizados com foto aguardando postagem.','conteudo'],
   dashboard: ['dashboard-tab','Indicadores','Recebimentos, valores a receber, aprovações e prazos.','atendimento'],
   ferramentas: ['tools-tab','Ferramentas','Preço, modelos, orçamentos e entrada de pedidos.'],
+  suporte: ['support-tab','Suporte','Envie problemas e sugestões à equipe.'],
   configuracoes: ['settings-tab','Configurações','Regras da operação e acessos da equipe.','administracao'],
 };
 const configured = Boolean(config.supabaseUrl && config.publishableKey);
 const dialog = $('dialog');
+const support = supportAlerts({
+  panel:$('support-popup'),badge:$('support-count'),
+  openPage:()=>switchPage('suporte'),status:showStatus,
+});
+mountTheme($('theme-toggle'));
+inputFeedback();
+mountBoardGestures($('board'),{
+  open:id=>openOrder(id).catch(error=>showStatus(error.message,true)),
+  selectable:canSelectOrder,select:id=>{state.selectionMode=true;chooseOrder(id);},
+});
 let disposeQuote;
 
 function esc(value) {
@@ -54,6 +68,7 @@ const on = value => value ? dateOnly.format(new Date(value + 'T00:00:00Z')) : '�
 const can = role => state.role === 'administracao' || state.role === role;
 const restricted = () => ['producao','conteudo'].includes(state.role);
 const canOpenPage = page => {
+  if (page==='suporte') return !state.demo;
   if (restricted()) return page === 'pedidos' || page === state.role;
   return !navigation[page][3] || can(navigation[page][3]);
 };
@@ -101,6 +116,7 @@ function addForm(id, save, success, after) {
 async function run(task, success = '', after = null) {
   if (state.pending) return;
   state.pending = true;
+  const endProgress=busyStart();
   const controls = [...document.querySelectorAll('.dialog-body button, #create, #logout, #reload')].filter(el => !el.disabled);
   controls.forEach(el => { el.disabled = true; });
   showStatus('Processando…');
@@ -114,7 +130,10 @@ async function run(task, success = '', after = null) {
         else await openOrder(state.detailId);
       }
     }
-    if (success) showStatus(success);
+    if (success) {
+      showStatus(success);
+      particles(dialog.open ? $('dialog-status') : $('panel-status'));
+    }
     else {
       const current = dialog.open ? $('dialog-status') : $('panel-status');
       if (current.textContent === 'Processando…') showStatus('');
@@ -124,6 +143,7 @@ async function run(task, success = '', after = null) {
   } finally {
     controls.forEach(el => { el.disabled = false; });
     state.pending = false;
+    endProgress();
   }
 }
 
@@ -131,16 +151,66 @@ async function refresh() {
   if (state.loading || !state.api) return;
   state.loading = true;
   const api = state.api;
+  const endProgress=busyStart();
   try {
     const data = await api.list(state.role);
     if (api !== state.api) return;
     Object.assign(state, data);
     render();
-  } finally { state.loading = false; }
+  } finally { state.loading = false; endProgress(); }
+}
+
+function canSelectOrder(id) {
+  return can('atendimento') && !state.demo && state.pedidos.some(p=>p.id===id&&openStage(p.etapa));
+}
+function chooseOrder(id) {
+  if(!canSelectOrder(id))return;
+  if(state.selected.has(id)) state.selected.delete(id);
+  else if(state.selected.size<50) state.selected.add(id);
+  else {showStatus('Selecione até 50 pedidos por vez.',true);return;}
+  render();
+  [...$('board').querySelectorAll('[data-order]')].find(el=>el.dataset.order===id)?.focus();
+}
+function selectionBar(orders) {
+  const enabled=orders && can('atendimento') && !state.demo;
+  const button=$('select-orders'),bar=$('selection-bar');
+  button.hidden=!enabled;
+  button.textContent=state.selectionMode?'Sair da seleção':'Selecionar pedidos';
+  button.setAttribute('aria-pressed',String(state.selectionMode));
+  const selected=state.pedidos.filter(p=>state.selected.has(p.id)&&canSelectOrder(p.id));
+  bar.hidden=!enabled || !state.selectionMode || !selected.length;
+  if(bar.hidden){bar.replaceChildren();return;}
+  bar.innerHTML=`<div class="selection-label"><span class="selection-stack" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span><strong>${selected.length}</strong> ${selected.length===1?'pedido selecionado':'pedidos selecionados'}</span></div>
+    <button class="primary" type="button" data-batch-assignment>Atribuir em lote</button>
+    <button class="secondary" type="button" data-clear-selection>Limpar</button>`;
+  bar.querySelector('[data-clear-selection]').onclick=()=>{
+    state.selected.clear();render();button.focus();
+  };
+  bar.querySelector('[data-batch-assignment]').onclick=()=>{
+    state.detailId=null;
+    showDialog('Atribuir pedidos em lote',`<form class="form" id="batch-assignment">
+      <p>${selected.length} ${selected.length===1?'pedido selecionado':'pedidos selecionados'}.</p>
+      ${assigneePicker()}
+      <div><button class="primary">Salvar responsável</button></div>
+    </form>`);
+    addForm('batch-assignment',values=>state.api.rpc('atribuir_pedidos_em_lote',{
+      p_ids:selected.map(p=>p.id),p_responsavel:values.p_responsavel||null,
+    }),'Pedidos atualizados.',async()=>{
+      state.selected.clear();state.selectionMode=false;
+      dialog.close();await refresh();button.focus();
+    });
+  };
+}
+function activateCard(el) {
+  if(state.selectionMode && canSelectOrder(el.dataset.order))chooseOrder(el.dataset.order);
+  else openOrder(el.dataset.order).catch(error=>showStatus(error.message,true));
 }
 
 function render() {
+  $('board').removeAttribute('aria-busy');
   const orders = state.page === 'pedidos';
+  selectionBar(orders);
   const clientsPage = state.page === 'clientes';
   const queue = ['producao','conteudo'].includes(state.page);
   const [,title,description] = navigation[state.page];
@@ -182,6 +252,11 @@ function render() {
   }
   if (state.page === 'dashboard') { openDashboard($('board'),viewContext()); return; }
   if (state.page === 'configuracoes') { openSettings($('board'),viewContext()); return; }
+  if (state.page === 'suporte') {
+    openSupport($('board'),{api:state.api,admin:state.role==='administracao',notifications:state.perfil?.notifica_suporte,
+      status:showStatus,run,poll:support.poll,markRead:support.markRead});
+    return;
+  }
   if (state.page === 'ferramentas') { openToolkit($('board'),viewContext()); return; }
   if (clientsPage) {
     const matchesList = state.clientes.filter(c => matches(c.nome, c.telefone, c.instagram));
@@ -194,7 +269,7 @@ function render() {
   }
 
   const contacts = state.folder === 'retomar';
-  const visible = state.pedidos.filter(p => contacts ? dueForContact(p) : inFolder(p, state.folder, state.role, ownersOf(p)));
+  const visible = state.pedidos.filter(p => contacts ? dueForContact(p) : inFolder(p, state.folder, state.perfil?.operacao || state.role, ownersOf(p)));
   const active = visible.filter(p => openStage(p.etapa));
   const alertById = new Map(visible.map(p => [p.id, restricted() ? [] : orderAlerts(p, state.alertCfg)]));
   const urgent = visible.filter(p => p.etapa !== 'cancelado'
@@ -216,7 +291,7 @@ function render() {
     $('board').innerHTML = filtered.length ? `<div class="client-list">${filtered.map(p =>
       card(p,alertById.get(p.id),false)).join('')}</div>` : '<p class="empty">Nenhum retorno para hoje.</p>';
     $('board').querySelectorAll('[data-order]').forEach(button => {
-      button.onclick = () => openOrder(button.dataset.order).catch(error => showStatus(error.message,true));
+      button.onclick = () => activateCard(button);
     });
     return;
   }
@@ -235,7 +310,7 @@ function render() {
     }).join('')}</div>`;
   $('board').querySelector('.kanban').scrollLeft = scrollLeft;
   $('board').querySelectorAll('[data-order]').forEach(el => {
-    el.onclick = () => openOrder(el.dataset.order).catch(error => showStatus(error.message, true));
+    el.onclick = () => activateCard(el);
     el.ondragstart = event => {
       state.dragged = el.dataset.order;
       event.dataTransfer.setData('text/plain', state.dragged);
@@ -287,7 +362,10 @@ function viewContext() {
   };
 }
 function card(p, alerts, draggable = openStage(p.etapa) && can('atendimento')) {
-  return `<button class="order-card" type="button" data-order="${esc(p.id)}" draggable="${draggable}">
+  const selectable=state.selectionMode && canSelectOrder(p.id);
+  const selected=selectable && state.selected.has(p.id);
+  return `<button class="order-card" type="button" data-order="${esc(p.id)}" draggable="${draggable&&!state.selectionMode}"
+    ${selectable?`aria-pressed="${selected}"`:''}>
     <span class="code">${esc(p.numero)}</span><strong>${esc(p.titulo)}</strong>${clientOf(p) ? `<p>${esc(clientOf(p).nome)}</p>` : ''}
     <div class="card-flags">
       ${p.total_centavos != null ? `<span class="flag">${brl(p.total_centavos)}</span>` : ''}
@@ -592,7 +670,20 @@ function bindDetail(detail, pending) {
     p_id: p.id, p_tipo: stage === 'aprovado' ? 'sinal' : 'final',
     p_arquivo: values.p_arquivo || null, p_recibo: values.p_recibo || null,
   }), 'Recebimento registrado.');
-  if ($('cancel-order')) addForm('cancel-order', values => move(p.id, 'cancelado', values.motivo), 'Pedido cancelado.');
+  const cancelForm=$('cancel-order');
+  if (cancelForm) {
+    confirmHold(cancelForm);
+    cancelForm.onsubmit=event=>{
+      event.preventDefault();
+      if(cancelForm.dataset.confirmed!=='yes'){
+        cancelForm.querySelector('[data-hold-confirm]').focus();
+        return;
+      }
+      delete cancelForm.dataset.confirmed;
+      const values=new FormData(cancelForm);
+      run(()=>move(p.id,'cancelado',values.get('motivo')),'Pedido cancelado.');
+    };
+  }
 
   const advanceTo = { pendente: 'orcamento', aprovado: 'producao', producao: 'aguardando_entrega', aguardando_entrega: 'finalizado' };
   if ($('advance')) $('advance').onclick = () => run(() => move(p.id, advanceTo[stage]), 'Etapa atualizada.');
@@ -630,16 +721,23 @@ function bindDetail(detail, pending) {
 }
 async function openOrder(id) {
   state.detailId = id;
-  const detail = await state.api.detail(id,state.role);
-  const pending = await pendingUploads(state.uploadUser && state.uploadUser + '/' + id,
-    new Set(detail.arquivos.map(file => file.id)));
-  if (state.detailId !== id || !state.api) return;
+  const sourceApi=state.api;
+  const scope=state.uploadUser;
+  const endProgress=busyStart();
+  let detail,pending;
+  try {
+    detail=await sourceApi.detail(id,state.role);
+    pending=await pendingUploads(scope && scope + '/' + id,new Set(detail.arquivos.map(file=>file.id)));
+  } finally { endProgress(); }
+  if (state.detailId !== id || sourceApi!==state.api) return;
   const p = detail.pedido;
   const cancel = can('atendimento') && openStage(p.etapa) ? `
     <details class="card-section"><summary class="danger">Cancelar pedido</summary>
       <form id="cancel-order" class="form">
         ${clientArea('motivo', 'Motivo do cancelamento', '', 'required maxlength="500"')}
-        <div class="actions"><button class="secondary danger">Confirmar cancelamento</button></div>
+        <p id="hold-cancel-hint" class="muted" data-hold-hint>Segure o botão ou confirme com dois cliques.</p>
+        <div class="actions"><button type="button" class="secondary danger hold-button" data-hold-confirm
+          aria-describedby="hold-cancel-hint"><span>Confirmar cancelamento</span></button></div>
       </form>
     </details>` : '';
   const alerts = restricted() ? [] : orderAlerts(p, state.alertCfg);
@@ -676,8 +774,8 @@ async function openOrder(id) {
 const move = (id, to, reason = null) => state.api.rpc('mover_pedido', { p_id: id, p_para: to, p_motivo: reason });
 const execution = (id, action) => state.api.rpc('registrar_execucao', { p_id: id, p_acao: action });
 
-function activate(api, role, demo, identity, uploadUser = null) {
-  Object.assign(state, { api, role, demo, uploadUser, page:'pedidos', folder:'geral', toolTab:'preco', month:'' });
+function activate(api, role, demo, identity, uploadUser = null, perfil = null) {
+  Object.assign(state, { api, role, demo, uploadUser, perfil, selectionMode:false, selected:new Set(), page:'pedidos', folder:'geral', toolTab:'preco', month:'' });
   $('account').textContent = identity;
   $('logout').textContent = demo ? 'Sair da demonstração' : 'Sair';
   $('search').value = '';
@@ -686,6 +784,10 @@ function activate(api, role, demo, identity, uploadUser = null) {
   $('welcome').hidden = true;
   $('context').hidden = false;
   $('panel').hidden = false;
+  $('metrics').replaceChildren();
+  $('selection-bar').hidden=true;
+  showSkeleton($('board'));
+  support.configure(perfil?.notifica_suporte ? api : null);
   return refresh();
 }
 function authForm(register) {
@@ -718,7 +820,10 @@ function consumeInvite() {
   return code;
 }
 function welcome(status) {
-  Object.assign(state, { api: null, role: null, demo: false, uploadUser: null, pedidos: [], clientes: [], equipe: [] });
+  Object.assign(state, { api: null, role:null, demo:false, uploadUser:null, perfil:null,
+    selected:new Set(),selectionMode:false,pedidos:[],clientes:[],equipe:[] });
+  support.configure(null);
+  $('selection-bar').hidden=true;
   $('welcome').hidden = false;
   $('context').hidden = true;
   $('panel').hidden = true;
@@ -742,7 +847,8 @@ async function openSession(session) {
     welcome('Esta conta ainda não tem acesso à Central da Plano Z.');
     return;
   }
-  await activate(state.backend.api, role, false, session.user.email, session.user.id);
+  const perfil=await state.backend.api.rpc('meu_perfil_operacional');
+  await activate(state.backend.api,role,false,session.user.email,session.user.id,perfil);
 }
 $('login-form').onsubmit = async event => {
   event.preventDefault();
@@ -810,6 +916,11 @@ $('logout').onclick = async () => {
 };
 Object.entries(navigation).forEach(([page,[id]])=>{ $(id).onclick=()=>switchPage(page); });
 $('create').onclick = () => state.page === 'pedidos' ? newOrder() : clientForm();
+$('select-orders').onclick=()=>{
+  state.selectionMode=!state.selectionMode;
+  if(!state.selectionMode)state.selected.clear();
+  render();
+};
 $('reload').onclick = () => run(async () => {}, 'Dados atualizados.');
 $('search').oninput = render;
 $('alert-filter').onchange = render;

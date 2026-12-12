@@ -165,6 +165,12 @@ A exportação cria uma planilha privada por execução com número do pedido, c
 
 Ao criar um pedido, **Responsável individual** permite indicar alguém com conta ativa de Atendimento, Produção ou Conteúdo. A atribuição aparece na fila da pessoa e pode ser alterada no card enquanto o pedido estiver em andamento. As filas por etapa e as permissões da função continuam valendo.
 
+## Suporte e notificações
+
+A aba **Suporte** aceita relatos de problemas e sugestões. A pessoa que enviou acompanha seus chamados. A administração acompanha os chamados da equipe e marca os resolvidos. Cada administrador indicado recebe seu próprio contador e pop-up enquanto a Central estiver aberta. Em **Permitir avisos do navegador**, o usuário pode autorizar avisos também com a aba em segundo plano.
+
+No quadro, **Selecionar pedidos** abre a barra de ações com a opção de atribuir até 50 pedidos em lote. Em celular, deslize no card para revelar ações. Para confirmar um cancelamento, segure o botão ou confirme com dois cliques. Use o botão de tema para alternar entre claro e escuro.
+
 ## Retornos, aprovações e arquivos
 
 No card, **Próximo contato** agenda uma data. Em **Retomar hoje**, o atendimento encontra os retornos do dia e os atrasados. Quando houver aprovação no WhatsApp, registre a data e a evidência no card. A confirmação do sinal continua na etapa **Aprovado**. No fluxo de Conteúdo, informe a URL da postagem ou Reel do Instagram ao registrar a publicação.

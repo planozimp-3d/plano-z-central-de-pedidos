@@ -17,6 +17,7 @@
       <span class="brand-icon"><img src="./assets/plano-z.png" alt=""></span>
       <span><strong>PLANO Z</strong><small>IMPRESSÕES 3D</small></span>
     </a>
+    <button class="quiet theme-switch" type="button" id="theme-toggle" aria-pressed="false">Tema escuro</button>
     <div class="context" id="context" hidden>
       <nav aria-label="Painel">
         <button type="button" id="orders-tab">Pastas</button>
@@ -25,6 +26,7 @@
         <button type="button" id="content-tab">Conteúdo</button>
         <button type="button" id="dashboard-tab">Indicadores</button>
         <button type="button" id="tools-tab">Ferramentas</button>
+        <button type="button" id="support-tab">Suporte <span class="notification-count" id="support-count" hidden></span></button>
         <button type="button" id="settings-tab">Configurações</button>
       </nav>
       <span id="account" class="account"></span>
@@ -32,6 +34,7 @@
     </div>
   </header>
 
+  <div class="operation-progress" id="operation-progress" role="progressbar" aria-label="Processando alteração" hidden><i></i></div>
   <main id="workspace" tabindex="-1">
     <section class="welcome" id="welcome">
       <div class="welcome-art"><img src="./assets/plano-z.png" alt=""></div>
@@ -66,6 +69,7 @@
       <div id="metrics" class="metrics"></div>
       <div class="toolbar" id="toolbar">
         <label class="search"><span>Buscar</span><input type="search" id="search" autocomplete="off"></label>
+        <button id="select-orders" type="button" class="secondary" aria-pressed="false" hidden>Selecionar pedidos</button>
         <button id="reload" class="secondary" type="button">Atualizar</button>
         <label class="alert-filter" id="alert-filter-label" hidden>
           <input id="alert-filter" type="checkbox"> Só pedidos com alertas
@@ -76,6 +80,13 @@
     </section>
   </main>
 
+  <aside class="floating-selection" id="selection-bar" aria-label="Seleção de pedidos" hidden></aside>
+  <aside class="support-popup" id="support-popup" aria-label="Aviso do suporte" hidden>
+    <strong>Suporte</strong>
+    <p data-alert-text role="status"></p>
+    <div class="actions"><button class="primary" type="button" data-alert-open>Ver suporte</button>
+      <button class="secondary" type="button" data-alert-close>Fechar aviso</button></div>
+  </aside>
   <dialog id="dialog" aria-labelledby="dialog-title">
     <header class="dialog-head">
       <h2 id="dialog-title"></h2>
