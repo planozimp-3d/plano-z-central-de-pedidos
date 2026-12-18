@@ -4,7 +4,7 @@ import { conectar } from './backend.js';
 import { demonstracao } from './demo.js';
 import { bindQuote, quoteVersions } from './quote-office.js';
 import { orderAlerts, orderMessage } from './alerts.js';
-import { openDashboard, openQueue, openSettings } from './views.js';
+import { openDashboard, openQueue, openSettings, roleLabels } from './views.js';
 import { cents } from './quote.js';
 import { dueForContact, publicationForm, retomarLabel, returnForm, whatsappApprovalForm } from './service-panels.js';
 import { forgetUpload, pendingUploads, rememberUpload } from './drive-retry.js';
@@ -788,6 +788,9 @@ const execution = (id, action) => state.api.rpc('registrar_execucao', { p_id: id
 function activate(api, role, demo, identity, uploadUser = null, perfil = null) {
   Object.assign(state, { api, role, demo, uploadUser, perfil, selectionMode:false, selected:new Set(), page:'pedidos', folder:'geral', toolTab:'preco', month:'' });
   $('account').textContent = identity;
+  const roles = perfil?.papeis ?? [];
+  $('active-role-control').hidden = roles.length < 2;
+  $('active-role').replaceChildren(...roles.map(papel => new Option(roleLabels[papel], papel, false, papel === role)));
   $('logout').textContent = demo ? 'Sair da demonstração' : 'Sair';
   $('search').value = '';
   $('alert-filter').checked = false;
@@ -918,6 +921,26 @@ $('registration-form').onsubmit = async event => {
     form.elements.password.value = '';
     $('register').disabled = false;
     $('show-login').disabled = false;
+  }
+};
+$('active-role').onchange = async event => {
+  const input = event.currentTarget;
+  const role = input.value;
+  if (state.pending || state.loading || dialog.open) {
+    input.value = state.role;
+    showStatus('Aguarde a ação atual para trocar de função.', true);
+    return;
+  }
+  input.disabled = true;
+  state.pending = true;
+  try {
+    await state.api.rpc('selecionar_papel', {p_papel: role});
+    location.reload();
+  } catch (error) {
+    input.value = state.role;
+    input.disabled = false;
+    state.pending = false;
+    showStatus(error.message, true);
   }
 };
 $('logout').onclick = async () => {
