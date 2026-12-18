@@ -1,6 +1,6 @@
 import { brl, cents, days, displayDate, escape, moneyInput } from './quote.js';
 
-const roleLabels = { administracao:'Administração', atendimento:'Atendimento', producao:'Produção', conteudo:'Conteúdo' };
+export const roleLabels = { administracao:'Administração', atendimento:'Atendimento', producao:'Produção', conteudo:'Conteúdo' };
 const roleOptions = (selected = '') => Object.entries(roleLabels).map(([value,label]) =>
   `<option value="${value}" ${selected === value ? 'selected' : ''}>${label}</option>`).join('');
 const num = (name,label,value,min,max,step='1') =>
@@ -146,10 +146,10 @@ export function openSettings(root,ctx) {
       p_prazo:Number(v.prazo),p_sinal:Number(v.sinal),p_entrega:Number(v.entrega)}),'Configuração salva.');
   };
   const team = root.querySelector('[data-team]');
-  ctx.api.rpc('listar_equipe').then(people=>{
+  ctx.api.rpc(ctx.demo ? 'listar_equipe' : 'listar_equipe_com_acessos').then(people=>{
     if (!team.isConnected) return;
     team.innerHTML = `<div class="team-list">${people.map((person,i)=>`<div class="team-line"><div><strong>${escape(person.nome)}</strong>
-      <p class="muted">${escape(person.email)} · ${roleLabels[person.papel] || ''}${person.ativo ? '' : ' · Inativo'}</p></div>
+      <p class="muted">${escape(person.email)} · ${[person.papel, ...(person.papeis_adicionais ?? [])].map(papel => roleLabels[papel]).join(' · ')}${person.ativo ? '' : ' · Inativo'}</p></div>
       <button class="secondary" data-edit-person="${i}">Editar</button></div>`).join('')}</div>
       <button type="button" class="primary" data-new-person>Adicionar pessoa</button>`;
     team.querySelector('[data-new-person]').onclick=()=>editPerson(ctx);
@@ -164,15 +164,33 @@ function editPerson(ctx, person={}) {
     ${ctx.demo ? '' : `<label>ID do usuário no Supabase<input name="conta" maxlength="36"
       pattern="[0-9a-fA-F-]{36}" ${person.email ? '' : 'required'}></label>
       <p class="muted">Copie o ID em Authentication → Users. Ao editar um acesso, deixe o ID em branco para manter o vínculo.</p>`}
-    <label>Papel<select name="papel">${roleOptions(person.papel || 'atendimento')}</select></label>
+    <label>Função principal<select name="papel">${roleOptions(person.papel || 'atendimento')}</select></label>
+    ${ctx.demo ? '' : `<fieldset data-extra-roles><legend>Outras funções</legend>
+      ${Object.entries(roleLabels).filter(([papel]) => papel !== 'administracao').map(([papel, label]) =>
+        `<label class="alert-filter"><input type="checkbox" name="papeis" value="${papel}"
+          ${person.papeis_adicionais?.includes(papel) ? 'checked' : ''}> ${label}</label>`).join('')}
+    </fieldset>`}
     <label class="alert-filter"><input name="ativo" type="checkbox" ${person.ativo === false ? '' : 'checked'}> Acesso ativo</label>
     <div><button class="primary">Salvar acesso</button></div></form>`);
-  ctx.body.querySelector('#save-person').onsubmit = event=>{
+  const form = ctx.body.querySelector('#save-person');
+  if (!ctx.demo) {
+    const syncAdditionalRoles = () => {
+      const mainRole = form.elements.papel.value;
+      form.querySelector('[data-extra-roles]').hidden = mainRole === 'administracao';
+      form.querySelectorAll('input[name="papeis"]').forEach(input => {
+        input.disabled = mainRole === 'administracao' || input.value === mainRole;
+      });
+    };
+    form.elements.papel.onchange = syncAdditionalRoles;
+    syncAdditionalRoles();
+  }
+  form.onsubmit = event=>{
     event.preventDefault();
-    const v=Object.fromEntries(new FormData(event.currentTarget));
+    const data = new FormData(form);
+    const v = Object.fromEntries(data);
     const fields = {p_email:v.email,p_nome:v.nome,p_papel:v.papel,p_ativo:Boolean(v.ativo)};
-    ctx.run(()=>ctx.api.rpc(ctx.demo ? 'configurar_equipe' : 'configurar_acesso_equipe',
-      ctx.demo ? fields : { ...fields, p_conta: v.conta || null }),
+    ctx.run(()=>ctx.api.rpc(ctx.demo ? 'configurar_equipe' : 'configurar_acessos_equipe',
+      ctx.demo ? fields : { ...fields, p_conta: v.conta || null, p_papeis_adicionais: data.getAll('papeis') }),
       'Acesso salvo.',async()=>{ctx.close(); await ctx.refresh();});
   };
 }
