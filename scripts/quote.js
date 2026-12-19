@@ -1,18 +1,32 @@
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'UTC' });
 export const days = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
-export const brl = cents => currency.format(Number(cents) / 100);
+export const brl = (cents) => currency.format(Number(cents) / 100);
 export const labels = {
-  rascunho: 'Rascunho', enviado: 'Aguardando resposta', aprovado: 'Aprovado',
-  ajuste_solicitado: 'Ajuste solicitado', expirado: 'Expirado', cancelado: 'Cancelado',
+  rascunho: 'Rascunho',
+  enviado: 'Aguardando resposta',
+  aprovado: 'Aprovado',
+  ajuste_solicitado: 'Ajuste solicitado',
+  expirado: 'Expirado',
+  cancelado: 'Cancelado',
 };
-export const escape = str => String(str ?? '').replace(/[&<>"']/g, c =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-export const displayDate = value => value ? date.format(new Date(value + 'T00:00:00Z')) : '—';
-export const moneyInput = value => value == null ? '' : (Number(value) / 100).toFixed(2).replace('.', ',');
-export const defaults = { percentual_sinal: 25, minimo_sinal_centavos: 10000, validade_dias: 3, prazo_padrao_dias: 7 };
+export const escape = (str) =>
+  String(str ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+export const displayDate = (value) => (value ? date.format(new Date(value + 'T00:00:00Z')) : '—');
+export const moneyInput = (value) =>
+  value == null ? '' : (Number(value) / 100).toFixed(2).replace('.', ',');
+export const defaults = {
+  percentual_sinal: 25,
+  minimo_sinal_centavos: 10000,
+  validade_dias: 3,
+  prazo_padrao_dias: 7,
+};
 export const publicCode = /^[0-9a-f]{64}$/;
-export const referenceNote = 'Imagens ilustrativas. O resultado final pode apresentar pequenas variações de cor e acabamento.';
+export const referenceNote =
+  'Imagens ilustrativas. O resultado final pode apresentar pequenas variações de cor e acabamento.';
 
 export function cents(value) {
   const parts = /^(\d+)(?:[,.](\d{1,2}))?$/.exec(String(value).trim());
@@ -52,26 +66,46 @@ export function whatsappLink(phone, message) {
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 export function normalizedItems(rows, strict) {
-  return rows.map(row => {
+  return rows.map((row) => {
     const tipo = String(row.tipo ?? '').trim();
     const descricao = String(row.descricao ?? '').trim();
     const quantidade = Number(row.quantidade);
     const unit = cents(row.valor);
-    const valid = tipo.length > 0 && tipo.length <= 70 && descricao.length > 0 && descricao.length <= 180 &&
-      Number.isInteger(quantidade) && quantidade >= 1 && quantidade <= 99999 && unit !== null;
-    if (!valid && strict) throw new Error('Confira o tipo, a descrição, a quantidade e o valor de cada serviço.');
-    return { tipo, descricao, quantidade: Number.isInteger(quantidade) && quantidade > 0 ? quantidade : 0,
-      valor_unitario_centavos: unit ?? 0 };
+    const valid =
+      tipo.length > 0 &&
+      tipo.length <= 70 &&
+      descricao.length > 0 &&
+      descricao.length <= 180 &&
+      Number.isInteger(quantidade) &&
+      quantidade >= 1 &&
+      quantidade <= 99999 &&
+      unit !== null;
+    if (!valid && strict)
+      throw new Error('Confira o tipo, a descrição, a quantidade e o valor de cada serviço.');
+    return {
+      tipo,
+      descricao,
+      quantidade: Number.isInteger(quantidade) && quantidade > 0 ? quantidade : 0,
+      valor_unitario_centavos: unit ?? 0,
+    };
   });
 }
 export function quoteTotal(items) {
-  const total = items.reduce((sum, item) => sum + item.quantidade * item.valor_unitario_centavos, 0);
-  if (!Number.isSafeInteger(total) || total < 0) throw new Error('O valor total ultrapassa o limite.');
+  const total = items.reduce(
+    (sum, item) => sum + item.quantidade * item.valor_unitario_centavos,
+    0,
+  );
+  if (!Number.isSafeInteger(total) || total < 0)
+    throw new Error('O valor total ultrapassa o limite.');
   return total;
 }
 export function quoteTable(items) {
-  return `<div class="quote-table-wrap"><table class="quote-table"><thead><tr><th>Serviço</th><th>Qtd.</th><th>Unitário</th><th>Subtotal</th></tr></thead><tbody>${items.map(item => `
+  return `<div class="quote-table-wrap"><table class="quote-table"><thead><tr><th>Serviço</th><th>Qtd.</th><th>Unitário</th><th>Subtotal</th></tr></thead><tbody>${items
+    .map(
+      (item) => `
     <tr><td><strong>${escape(item.tipo || 'Serviço')}</strong><span>${escape(item.descricao || '—')}</span></td>
     <td>${escape(item.quantidade)}</td><td>${brl(item.valor_unitario_centavos)}</td>
-    <td>${brl(item.quantidade * item.valor_unitario_centavos)}</td></tr>`).join('')}</tbody></table></div>`;
+    <td>${brl(item.quantidade * item.valor_unitario_centavos)}</td></tr>`,
+    )
+    .join('')}</tbody></table></div>`;
 }

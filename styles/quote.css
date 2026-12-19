@@ -1,0 +1,222 @@
+.public-quote {
+  max-width: 1150px;
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 2.75rem);
+}
+.quote-hero {
+  color: white;
+  background: repeating-linear-gradient(-45deg, #193b60, #193b60 28px, #21476d 29px, #193b60 31px);
+  padding: clamp(1.2rem, 5vw, 2.7rem);
+  border-radius: 14px;
+  margin-bottom: 1rem;
+}
+.quote-hero h1 {
+  color: white;
+  margin: 0.35rem 0 0.55rem;
+}
+.quote-hero .code {
+  color: #dce8f4;
+  letter-spacing: 0.07em;
+}
+.quote-status {
+  background: #dce8f4;
+  color: #193b60;
+  display: inline-block;
+  border-radius: 6px;
+  padding: 0.18rem 0.55rem;
+  margin-top: 0.75rem;
+  font-weight: 600;
+}
+.quote-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+.quote-main,
+.quote-side {
+  min-width: 0;
+}
+.quote-card {
+  margin: 0 0 1rem;
+  padding: clamp(0.8rem, 2vw, 1.25rem);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: white;
+}
+.quote-card h2,
+.quote-card h3 {
+  margin-bottom: 0.55rem;
+}
+.quote-card p + p,
+.quote-card p + button {
+  margin-top: 0.55rem;
+}
+.quote-card dl {
+  margin: 0.8rem 0;
+}
+.quote-card dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.65rem;
+  border-bottom: 1px solid #dce8f4;
+  padding: 0.35rem 0;
+}
+.quote-card dd {
+  margin: 0;
+  font-weight: 600;
+  color: #193b60;
+}
+.quote-total {
+  font: 800 clamp(1.2rem, 3vw, 1.6rem) var(--heading);
+}
+.quote-overview {
+  background: #f7faff;
+}
+.quote-overview p,
+.quote-reply p {
+  font-size: 0.8rem;
+}
+.quote-reply form {
+  margin-top: 0.75rem;
+}
+.quote-reply [data-feedback]:not(:empty) {
+  color: #193b60;
+  margin-top: 0.5rem;
+}
+.quote-table-wrap {
+  overflow-x: auto;
+  margin: 0.5rem 0 0.8rem;
+}
+.quote-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.82rem;
+}
+.quote-table th {
+  text-align: left;
+  background: #dce8f4;
+  color: #193b60;
+}
+.quote-table :is(th, td) {
+  padding: 0.5rem 0.38rem;
+  border-bottom: 1px solid #dce8f4;
+  vertical-align: top;
+}
+.quote-table tr > :not(:first-child) {
+  text-align: right;
+}
+.quote-table td span {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.quote-table td:not(:first-child) {
+  white-space: nowrap;
+}
+.quote-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: 0.65rem;
+  margin: 0.75rem 0;
+}
+.quote-gallery figure {
+  margin: 0;
+}
+.quote-gallery img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  object-fit: contain;
+  background: var(--ice);
+}
+.quote-gallery figcaption {
+  font-size: 0.73rem;
+  color: var(--muted);
+}
+.viewer {
+  height: clamp(240px, 45vw, 390px);
+  margin-top: 0.55rem;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--ice);
+}
+.viewer canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.quote-footer {
+  padding: 0 1rem 1.5rem;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.quote-draft {
+  display: grid;
+  gap: 0.75rem;
+}
+.quote-draft fieldset {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 0.75rem;
+  margin: 0;
+  min-width: 0;
+}
+.quote-draft legend {
+  font-weight: 600;
+  color: var(--navy);
+}
+.quote-draft .form {
+  gap: 0.5rem;
+}
+.quote-draft .file-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.32rem 0;
+}
+.quote-draft .file-choice input {
+  width: auto;
+  margin-top: 0.35rem;
+}
+.quote-draft [data-preview] {
+  padding: 0.75rem;
+  background: #eef2f6;
+  border-radius: 9px;
+}
+.quote-versions {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+.quote-versions li {
+  padding: 0.65rem;
+  border: 1px solid #dce8f4;
+  border-radius: 8px;
+}
+.quote-versions .actions {
+  margin-top: 0.45rem;
+}
+@media (max-width: 720px) {
+  .quote-columns {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .quote-main {
+    display: contents;
+  }
+  .quote-side {
+    order: 1;
+  }
+  .quote-columns [data-media] {
+    order: 2;
+  }
+  .quote-table {
+    font-size: 0.75rem;
+  }
+}

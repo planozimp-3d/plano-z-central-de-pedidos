@@ -1,35 +1,38 @@
 <!doctype html>
 <html lang="pt-BR">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex,nofollow">
-  <title>Acompanhe seu pedido | Plano Z</title>
-  <link rel="icon" href="./assets/plano-z.png">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Poppins:wght@400;500;600&family=Space+Mono&display=swap">
-  <link rel="stylesheet" href="./assets/app.css">
-  <link rel="stylesheet" href="./assets/quote.css">
-</head>
-<body>
-  <header class="top">
-    <div class="brand">
-      <span class="brand-icon"><img src="./assets/plano-z.png" alt=""></span>
-      <span><strong>PLANO Z</strong><small>IMPRESSÕES 3D</small></span>
-    </div>
-  </header>
-  <main class="public-quote" id="customer-quote"></main>
-  <footer class="quote-footer">Imagine. Personalize. Materialize.</footer>
-  <script type="module">
-    import { config } from './config.js';
-    import { publicPortalAPI, renderTracking } from './portal.js';
-    const container = document.getElementById('customer-quote');
-    try {
-      const code = new URLSearchParams(location.search).get('c') || '';
-      renderTracking(container, { code, api: publicPortalAPI(config) });
-    } catch (error) {
-      container.textContent = error.message;
-    }
-  </script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Acompanhe seu pedido | Plano Z</title>
+    <link rel="icon" href="./assets/plano-z.png" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Poppins:wght@400;500;600&family=Space+Mono&display=swap"
+    />
+    <link rel="stylesheet" href="./styles/app.css" />
+    <link rel="stylesheet" href="./styles/quote.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="brand-icon"><img src="./assets/plano-z.png" alt="" /></span>
+        <span><strong>PLANO Z</strong><small>IMPRESSÕES 3D</small></span>
+      </div>
+    </header>
+    <main class="public-quote" id="customer-quote"></main>
+    <footer class="quote-footer">Imagine. Personalize. Materialize.</footer>
+    <script type="module">
+      import { config } from './scripts/config.js';
+      import { publicPortalAPI, renderTracking } from './scripts/portal.js';
+      const container = document.getElementById('customer-quote');
+      try {
+        const code = new URLSearchParams(location.search).get('c') || '';
+        renderTracking(container, { code, api: publicPortalAPI(config) });
+      } catch (error) {
+        container.textContent = error.message;
+      }
+    </script>
+  </body>
 </html>

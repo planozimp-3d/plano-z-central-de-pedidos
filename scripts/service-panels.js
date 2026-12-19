@@ -20,15 +20,22 @@ export function whatsappApprovalForm(detail) {
   const order = detail.pedido;
   const quote = detail.orcamentos[0];
   const legacy = !quote && Boolean(detail.origemClickup);
-  if (!(legacy && order.etapa === 'aguardando_aprovacao') &&
-      !(quote?.status === 'enviado' && order.etapa === 'aguardando_aprovacao') &&
-      !(quote?.status === 'expirado' && order.etapa === 'cancelado')) return '';
+  if (
+    !(legacy && order.etapa === 'aguardando_aprovacao') &&
+    !(quote?.status === 'enviado' && order.etapa === 'aguardando_aprovacao') &&
+    !(quote?.status === 'expirado' && order.etapa === 'cancelado')
+  )
+    return '';
   const today = days.format(new Date());
   return `<section class="card-section"><details><summary>Registrar aprovação pelo WhatsApp</summary>
     <form class="form" id="whatsapp-approval-form">
       <label>Data da aprovação<input type="date" name="p_data" value="${today}" max="${today}" required></label>
-      ${legacy ? `<label>Total aprovado (R$)<input name="total" inputmode="decimal" value="${moneyInput(order.total_centavos)}" required></label>
-        <label>Prazo de entrega (dias)<input type="number" name="p_prazo" value="${escape(order.prazo_dias ?? '')}" min="1" max="3650" required></label>` : ''}
+      ${
+        legacy
+          ? `<label>Total aprovado (R$)<input name="total" inputmode="decimal" value="${moneyInput(order.total_centavos)}" required></label>
+        <label>Prazo de entrega (dias)<input type="number" name="p_prazo" value="${escape(order.prazo_dias ?? '')}" min="1" max="3650" required></label>`
+          : ''
+      }
       <label>Evidência da aprovação<textarea name="p_evidencia" maxlength="1000" required placeholder="Trecho da confirmação ou link para o registro interno"></textarea></label>
       <p class="muted">O registro vai para o histórico. O sinal, quando exigido, é conferido na etapa Aprovado.</p>
       <div class="actions"><button class="primary">Registrar aprovação</button></div>
